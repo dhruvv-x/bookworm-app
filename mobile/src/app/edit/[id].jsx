@@ -82,8 +82,8 @@ export default function EditReview() {
   const handleSave = async () => {
     if (!caption.trim() || !rating || !shownImage) {
       Alert.alert(
-        "Form adhura hai",
-        "Caption, rating aur cover image, sab zaroori hain.",
+        "Incomplete Form",
+        "Please fill in all fields and select a book cover.",
       );
       return;
     }
@@ -109,9 +109,9 @@ export default function EditReview() {
         logout();
         return;
       }
-      if (!response.ok) throw new Error(data.message || "Edit nahi hui");
+      if (!response.ok) throw new Error(data.message || "Edit failed");
 
-      Alert.alert("Success", "Review update ho gaya!");
+      Alert.alert("Success", "Review is updated!");
       router.back();
     } catch (error) {
       console.log("edit book error:", error);

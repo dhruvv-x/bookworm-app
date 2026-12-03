@@ -7,7 +7,7 @@ import { makeTitleKey } from "../lib/normalizeTitle.js";
 const router = express.Router();
 
 const DUPLICATE_MESSAGE =
-  "Tumne ye book pehle hi share kar di hai. Profile se purani delete karke dobara share karo.";
+  "You have already shared this book. Please delete the existing one and share again.";
 
 const deleteCloudinaryImage = async (url) => {
   if (!url || !url.includes("cloudinary")) return;
@@ -41,7 +41,9 @@ router.post("/", protectRoute, async (req, res) => {
     }
     const numRating = Number(rating);
     if (!isValidRating(numRating)) {
-      return res.status(400).json({ message: "Rating 1 se 5 ke beech ho" });
+      return res
+        .status(400)
+        .json({ message: "Rating must be between 1 and 5" });
     }
 
     const cleanTitle = title.trim();
@@ -49,7 +51,7 @@ router.post("/", protectRoute, async (req, res) => {
     const titleKey = makeTitleKey(cleanTitle);
     if (!titleKey || !cleanCaption) {
       return res.status(400).json({
-        message: "Title mein kam se kam ek letter ya number hona chahiye",
+        message: "Title must contain at least one letter or number",
       });
     }
 
@@ -107,12 +109,14 @@ router.put("/:id", protectRoute, async (req, res) => {
     const newCaption =
       typeof caption === "string" ? caption.trim() : book.caption;
     if (!newCaption) {
-      return res.status(400).json({ message: "Caption khaali nahi ho sakta" });
+      return res.status(400).json({ message: "Caption cannot be empty" });
     }
 
     const newRating = rating === undefined ? book.rating : Number(rating);
     if (!isValidRating(newRating)) {
-      return res.status(400).json({ message: "Rating 1 se 5 ke beech ho" });
+      return res
+        .status(400)
+        .json({ message: "Rating must be between 1 and 5" });
     }
 
     if (image) {

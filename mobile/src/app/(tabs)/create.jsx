@@ -67,7 +67,7 @@ export default function Create() {
       setMimeType(asset.mimeType || "image/jpeg");
     } catch (error) {
       console.log("pickImage error:", error);
-      Alert.alert("Error", "Image choose nahi ho payi");
+      Alert.alert("Error", "Image is not selected");
     } finally {
       setPicking(false);
     }
@@ -76,8 +76,8 @@ export default function Create() {
   const handleSubmit = async () => {
     if (!title.trim() || !caption.trim() || !imageBase64 || !rating) {
       Alert.alert(
-        "Form adhura hai",
-        "Title, caption, rating aur cover image, sab zaroori hain.",
+        "Incomplete Form",
+        "Please fill in all fields and select a book cover.",
       );
       return;
     }
@@ -100,7 +100,7 @@ export default function Create() {
       });
 
       const data = await response.json();
-      if (!response.ok) throw new Error(data.message || "Book create nahi hui");
+      if (!response.ok) throw new Error(data.message || "Book is not shared");
 
       // form reset
       setTitle("");
@@ -108,11 +108,14 @@ export default function Create() {
       setRating(0);
       removeImage();
 
-      Alert.alert("Success", "Tumhari book share ho gayi!");
+      Alert.alert("Success", "Book shared successfully!");
       router.replace("/(tabs)");
     } catch (error) {
       console.log("create book error:", error);
-      Alert.alert("Error", error.message || "Kuch gadbad ho gayi");
+      Alert.alert(
+        "Error",
+        error.message || "Something went wrong while sharing the book",
+      );
     } finally {
       setLoading(false);
     }

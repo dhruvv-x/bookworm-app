@@ -149,7 +149,9 @@ export default function Home() {
           return;
         }
         if (!response.ok)
-          throw new Error(data.message || "Books load nahi hui");
+          throw new Error(
+            data.message || "Books aren't loading. Network error",
+          );
 
         setBooks((prev) => {
           if (pageNum === 1) return data.books;
@@ -233,7 +235,7 @@ export default function Home() {
       {loading && books.length === 0 ? (
         <View style={styles.center}>
           <ActivityIndicator size="large" color={COLORS.primary} />
-          <Text style={styles.hint}>Books load ho rahi hain...</Text>
+          <Text style={styles.hint}>Books are loading...</Text>
         </View>
       ) : (
         <FlatList
@@ -275,7 +277,7 @@ export default function Home() {
                 {error
                   ? error
                   : query
-                    ? `"${query}" ke liye koi book nahi mili`
+                    ? `"${query}" - no book found`
                     : "Abhi koi book nahi hai"}
               </Text>
               {error ? (
@@ -287,7 +289,7 @@ export default function Home() {
                 </TouchableOpacity>
               ) : !query ? (
                 <Text style={styles.hint}>
-                  Create tab se pehli book share karo
+                  share your favorite reads with the community!
                 </Text>
               ) : null}
             </View>

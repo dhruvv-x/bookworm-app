@@ -144,7 +144,7 @@ export default function BookDetail() {
         logout();
         return;
       }
-      if (!response.ok) throw new Error(json.message || "Delete nahi hui");
+      if (!response.ok) throw new Error(json.message || "Delete Failed");
 
       // Last review thi to book hi gayab, wapas Home par
       if ((data?.reviews?.length || 0) <= 1) {
@@ -161,10 +161,18 @@ export default function BookDetail() {
   };
 
   const confirmDelete = (id) => {
-    Alert.alert("Delete Review", "Kya aap ye review delete karna chahte ho?", [
-      { text: "Cancel", style: "cancel" },
-      { text: "Delete", style: "destructive", onPress: () => deleteReview(id) },
-    ]);
+    Alert.alert(
+      "Delete Review",
+      "Are you sure you want to delete this review?",
+      [
+        { text: "Cancel", style: "cancel" },
+        {
+          text: "Delete",
+          style: "destructive",
+          onPress: () => deleteReview(id),
+        },
+      ],
+    );
   };
 
   const renderReview = ({ item }) => {

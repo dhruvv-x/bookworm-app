@@ -121,26 +121,26 @@ export default function Profile() {
         headers: { Authorization: `Bearer ${token}` },
       });
       const data = await response.json();
-      if (!response.ok) throw new Error(data.message || "Delete nahi hui");
+      if (!response.ok) throw new Error(data.message || "Delete Failed");
 
       setBooks((prev) => prev.filter((b) => b._id !== id));
     } catch (err) {
       console.log("deleteBook error:", err);
-      Alert.alert("Error", err.message || "Delete nahi ho payi");
+      Alert.alert("Error", err.message || "Delete Failed");
     } finally {
       setDeletingId(null);
     }
   };
 
   const confirmDelete = (id) => {
-    Alert.alert("Delete Book", "Kya aap ye book delete karna chahte ho?", [
+    Alert.alert("Delete Book", "Are you sure you want to delete this book?", [
       { text: "Cancel", style: "cancel" },
       { text: "Delete", style: "destructive", onPress: () => deleteBook(id) },
     ]);
   };
 
   const confirmLogout = () => {
-    Alert.alert("Logout", "Kya aap logout karna chahte ho?", [
+    Alert.alert("Logout", "Are you sure you want to logout?", [
       { text: "Cancel", style: "cancel" },
       { text: "Logout", style: "destructive", onPress: () => logout() },
     ]);
@@ -293,7 +293,7 @@ export default function Profile() {
                 color={COLORS.textSecondary}
               />
               <Text style={styles.emptyText}>
-                {error ? error : "Abhi tumne koi book share nahi ki"}
+                {error ? error : "You haven't shared any books yet."}
               </Text>
               {error ? (
                 <TouchableOpacity
@@ -304,7 +304,7 @@ export default function Profile() {
                 </TouchableOpacity>
               ) : (
                 <Text style={styles.hint}>
-                  Create tab se pehli book share karo
+                  Share your favorite books and let others know what you think!
                 </Text>
               )}
             </View>
