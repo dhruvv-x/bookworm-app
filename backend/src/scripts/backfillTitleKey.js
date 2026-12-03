@@ -7,7 +7,7 @@ const run = async () => {
   await mongoose.connect(process.env.MONGO_URI);
   console.log("DB connected");
 
-  // 1) Jin books mein titleKey nahi hai, unme bharo (raw collection, taaki validation na ruke)
+  // 1) Jin books mein titleKey nahi hai, unme bharo (purani pehle)
   const missing = await Book.collection
     .find({
       $or: [
@@ -16,7 +16,11 @@ const run = async () => {
         { titleKey: "" },
       ],
     })
+    .sort({ createdAt: 1 })
     .toArray();
+
+  let updated = 0;
+  const conflicts = [];
 
   for (const b of missing) {
     const key =
@@ -24,34 +28,45 @@ const run = async () => {
       String(b.title || "")
         .trim()
         .toLowerCase();
-    await Book.collection.updateOne(
-      { _id: b._id },
-      { $set: { titleKey: key } },
-    );
+    try {
+      await Book.collection.updateOne(
+        { _id: b._id },
+        { $set: { titleKey: key } },
+      );
+      updated++;
+    } catch (err) {
+      if (err.code === 11000)
+        conflicts.push({ b, key }); // same user ki same book pehle se hai
+      else throw err;
+    }
   }
-  console.log(`titleKey set hui: ${missing.length} books`);
+  console.log(`titleKey set hui: ${updated} books`);
 
-  // 2) Duplicates dhundo (same user + same titleKey)
-  const dups = await Book.collection
-    .aggregate([
-      {
-        $group: {
-          _id: { user: "$user", titleKey: "$titleKey" },
-          count: { $sum: 1 },
-          ids: { $push: "$_id" },
-        },
-      },
-      { $match: { count: { $gt: 1 } } },
-    ])
-    .toArray();
-
-  if (dups.length > 0) {
+  // 2) Duplicates ki list dikhao
+  if (conflicts.length > 0) {
     console.log("\nDUPLICATES MILE (ek user ne same book kai baar daali):");
-    dups.forEach((d) =>
-      console.log(` - "${d._id.titleKey}" x${d.count} (user: ${d._id.user})`),
-    );
+
+    const show = (x, label) =>
+      console.log(
+        `   ${label}: rating ${x.rating}, caption "${x.caption}", ${new Date(x.createdAt).toLocaleString()}`,
+      );
+
+    for (const { b, key } of conflicts) {
+      const user = await mongoose.connection
+        .collection("users")
+        .findOne({ _id: b.user }, { projection: { username: 1 } });
+      const other = await Book.collection.findOne({
+        user: b.user,
+        titleKey: key,
+      });
+
+      console.log(`\n - "${b.title}"  (user: ${user?.username || b.user})`);
+      if (other) show(other, "Copy 1 (purani)");
+      show(b, "Copy 2 (nayi)  ");
+    }
+
     console.log(
-      "\nApp ke Profile se extra copies delete karo, phir ye script dobara chalao.",
+      "\nIn mein se ek copy us user se login karke app ke Profile tab se delete karo, phir ye script dobara chalao.",
     );
   } else {
     console.log("Koi duplicate nahi mila.");
