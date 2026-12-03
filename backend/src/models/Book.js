@@ -5,6 +5,12 @@ const bookSchema = new mongoose.Schema(
     title: {
       type: String,
       required: true,
+      trim: true,
+    },
+    // title ka normalized form: duplicate check aur grouping ke liye
+    titleKey: {
+      type: String,
+      required: true,
     },
     caption: {
       type: String,
@@ -28,6 +34,11 @@ const bookSchema = new mongoose.Schema(
   },
   { timestamps: true },
 );
+
+// Ek user ek book sirf ek baar share kar sakta hai
+bookSchema.index({ user: 1, titleKey: 1 }, { unique: true });
+// Book-wise grouping aur search ke liye
+bookSchema.index({ titleKey: 1 });
 
 const Book = mongoose.model("Book", bookSchema);
 

@@ -2,8 +2,22 @@ import express from "express";
 import cloudinary from "../lib/cloudinary.js";
 import Book from "../models/Book.js";
 import protectRoute from "../middleware/auth.middleware.js";
+import { makeTitleKey } from "../lib/normalizeTitle.js";
 
 const router = express.Router();
+
+const DUPLICATE_MESSAGE =
+  "Tumne ye book pehle hi share kar di hai. Profile se purani delete karke dobara share karo.";
+
+const deleteCloudinaryImage = async (url) => {
+  if (!url || !url.includes("cloudinary")) return;
+  try {
+    const publicId = url.split("/").pop().split(".")[0];
+    await cloudinary.uploader.destroy(publicId);
+  } catch (error) {
+    console.log("Error deleting image from cloudinary", error);
+  }
+};
 
 router.post("/", protectRoute, async (req, res) => {
   try {
@@ -12,19 +26,46 @@ router.post("/", protectRoute, async (req, res) => {
     if (!title || !caption || !rating || !image) {
       return res.status(400).json({ message: "Please provide all fields" });
     }
+    if (typeof title !== "string") {
+      return res.status(400).json({ message: "Invalid title" });
+    }
+
+    const cleanTitle = title.trim();
+    const titleKey = makeTitleKey(cleanTitle);
+    if (!titleKey) {
+      return res.status(400).json({
+        message: "Title mein kam se kam ek letter ya number hona chahiye",
+      });
+    }
+
+    // Upload se PEHLE duplicate check, taaki Cloudinary par bekar image na jaye
+    const alreadyShared = await Book.exists({ user: req.user._id, titleKey });
+    if (alreadyShared) {
+      return res.status(409).json({ message: DUPLICATE_MESSAGE });
+    }
 
     const uploadResponse = await cloudinary.uploader.upload(image);
     const imageUrl = uploadResponse.secure_url;
 
     const newBook = new Book({
-      title,
+      title: cleanTitle,
+      titleKey,
       caption,
       rating,
       image: imageUrl,
       user: req.user._id,
     });
 
-    await newBook.save();
+    try {
+      await newBook.save();
+    } catch (saveError) {
+      // Double-tap / race condition: unique index ne rok diya
+      if (saveError.code === 11000) {
+        await deleteCloudinaryImage(imageUrl);
+        return res.status(409).json({ message: DUPLICATE_MESSAGE });
+      }
+      throw saveError;
+    }
 
     res.status(201).json(newBook);
   } catch (error) {
@@ -83,15 +124,7 @@ router.delete("/:id", protectRoute, async (req, res) => {
       return res.status(401).json({ message: "Unauthorized" });
     }
 
-    if (book.image && book.image.includes("cloudinary")) {
-      try {
-        const publicId = book.image.split("/").pop().split(".")[0];
-        await cloudinary.uploader.destroy(publicId);
-      } catch (deleteError) {
-        console.log("Error deleting image from cloudinary", deleteError);
-      }
-    }
-
+    await deleteCloudinaryImage(book.image);
     await book.deleteOne();
 
     res.json({ message: "Book deleted successfully" });
@@ -100,4 +133,5 @@ router.delete("/:id", protectRoute, async (req, res) => {
     res.status(500).json({ message: "Internal server error" });
   }
 });
+
 export default router;

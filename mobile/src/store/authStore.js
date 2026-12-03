@@ -59,17 +59,25 @@ export const useAuthStore = create((set) => ({
       const token = await AsyncStorage.getItem("token");
       const userJson = await AsyncStorage.getItem("user");
       const user = userJson ? JSON.parse(userJson) : null;
+
       set({ token, user });
     } catch (error) {
-      console.log("Auth check failed", error);
+      console.log("checkAuth error:", error);
     } finally {
       set({ isCheckingAuth: false });
     }
   },
 
   logout: async () => {
-    await AsyncStorage.removeItem("token");
-    await AsyncStorage.removeItem("user");
-    set({ token: null, user: null });
+    try {
+      await AsyncStorage.removeItem("token");
+      await AsyncStorage.removeItem("user");
+    } catch (error) {
+      console.log("logout error:", error);
+    } finally {
+      set({ token: null, user: null });
+    }
   },
 }));
+
+export default useAuthStore;

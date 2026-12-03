@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useMemo } from "react";
 import {
   View,
   Text,
@@ -14,9 +14,12 @@ import {
 import { useRouter } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { useAuthStore } from "../../store/authStore";
-import COLORS from "../../constants/colors";
+import { useColors } from "../../store/themeStore";
 
 export default function Signup() {
+  const COLORS = useColors();
+  const styles = useMemo(() => createStyles(COLORS), [COLORS]);
+
   const [username, setUsername] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -41,7 +44,7 @@ export default function Signup() {
 
   return (
     <KeyboardAvoidingView
-      style={{ flex: 1 }}
+      style={{ flex: 1, backgroundColor: COLORS.background }}
       behavior={Platform.OS === "ios" ? "padding" : undefined}
     >
       <ScrollView
@@ -128,64 +131,65 @@ export default function Signup() {
   );
 }
 
-const styles = StyleSheet.create({
-  container: {
-    flexGrow: 1,
-    justifyContent: "center",
-    padding: 20,
-    backgroundColor: COLORS.background,
-  },
-  card: {
-    backgroundColor: COLORS.cardBackground,
-    borderRadius: 16,
-    padding: 24,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-  },
-  title: {
-    fontSize: 32,
-    fontWeight: "700",
-    color: COLORS.primary,
-    textAlign: "center",
-  },
-  subtitle: {
-    fontSize: 16,
-    color: COLORS.textSecondary,
-    textAlign: "center",
-    marginBottom: 24,
-  },
-  label: {
-    fontSize: 14,
-    fontWeight: "500",
-    color: COLORS.textPrimary,
-    marginBottom: 8,
-  },
-  inputContainer: {
-    flexDirection: "row",
-    alignItems: "center",
-    backgroundColor: COLORS.inputBackground,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    paddingHorizontal: 12,
-    marginBottom: 16,
-  },
-  input: {
-    flex: 1,
-    height: 48,
-    paddingHorizontal: 8,
-    color: COLORS.textDark,
-  },
-  button: {
-    backgroundColor: COLORS.primary,
-    borderRadius: 12,
-    height: 50,
-    justifyContent: "center",
-    alignItems: "center",
-    marginTop: 8,
-  },
-  buttonText: { color: COLORS.white, fontSize: 16, fontWeight: "600" },
-  footer: { flexDirection: "row", justifyContent: "center", marginTop: 20 },
-  footerText: { color: COLORS.textSecondary },
-  link: { color: COLORS.primary, fontWeight: "600" },
-});
+const createStyles = (COLORS) =>
+  StyleSheet.create({
+    container: {
+      flexGrow: 1,
+      justifyContent: "center",
+      padding: 20,
+      backgroundColor: COLORS.background,
+    },
+    card: {
+      backgroundColor: COLORS.cardBackground,
+      borderRadius: 16,
+      padding: 24,
+      borderWidth: 1,
+      borderColor: COLORS.border,
+    },
+    title: {
+      fontSize: 32,
+      fontWeight: "700",
+      color: COLORS.primary,
+      textAlign: "center",
+    },
+    subtitle: {
+      fontSize: 16,
+      color: COLORS.textSecondary,
+      textAlign: "center",
+      marginBottom: 24,
+    },
+    label: {
+      fontSize: 14,
+      fontWeight: "500",
+      color: COLORS.textPrimary,
+      marginBottom: 8,
+    },
+    inputContainer: {
+      flexDirection: "row",
+      alignItems: "center",
+      backgroundColor: COLORS.inputBackground,
+      borderRadius: 12,
+      borderWidth: 1,
+      borderColor: COLORS.border,
+      paddingHorizontal: 12,
+      marginBottom: 16,
+    },
+    input: {
+      flex: 1,
+      height: 48,
+      paddingHorizontal: 8,
+      color: COLORS.textDark,
+    },
+    button: {
+      backgroundColor: COLORS.primary,
+      borderRadius: 12,
+      height: 50,
+      justifyContent: "center",
+      alignItems: "center",
+      marginTop: 8,
+    },
+    buttonText: { color: COLORS.white, fontSize: 16, fontWeight: "600" },
+    footer: { flexDirection: "row", justifyContent: "center", marginTop: 20 },
+    footerText: { color: COLORS.textSecondary },
+    link: { color: COLORS.primary, fontWeight: "600" },
+  });

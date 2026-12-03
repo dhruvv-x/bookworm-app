@@ -1,9 +1,23 @@
 import { Tabs } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
+import { useColors } from "../../store/themeStore";
 
 export default function TabLayout() {
+  const COLORS = useColors();
+
   return (
-    <Tabs screenOptions={{ headerShown: false }}>
+    <Tabs
+      screenOptions={{
+        headerShown: false,
+        tabBarActiveTintColor: COLORS.primary,
+        tabBarInactiveTintColor: COLORS.textSecondary,
+        tabBarStyle: {
+          backgroundColor: COLORS.cardBackground,
+          borderTopColor: COLORS.border,
+        },
+        sceneStyle: { backgroundColor: COLORS.background },
+      }}
+    >
       <Tabs.Screen
         name="index"
         options={{
