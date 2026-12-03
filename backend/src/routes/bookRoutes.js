@@ -127,7 +127,7 @@ router.get("/grouped", protectRoute, async (req, res) => {
     }
 
     pipeline.push(
-      { $sort: { createdAt: -1 } }, // $first ab sabse nayi post dega
+      { $sort: { createdAt: 1 } }, // $first ab sabse nayi post dega
       {
         $group: {
           _id: "$titleKey",
@@ -193,8 +193,8 @@ router.get("/group/:titleKey", protectRoute, async (req, res) => {
 
     res.json({
       titleKey,
-      title: reviews[0].title,
-      image: reviews[0].image,
+      title: reviews[reviews.length - 1].title,
+      image: reviews[reviews.length - 1].image,
       avgRating: round1(avg),
       reviewCount: reviews.length,
       reviewedByMe: reviews.some(
