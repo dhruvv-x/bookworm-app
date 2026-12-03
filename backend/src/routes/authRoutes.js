@@ -95,4 +95,9 @@ router.post("/login", async (req, res) => {
   }
 });
 
+const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+if (!emailRegex.test(email)) {
+  return res.status(400).json({ message: "Please enter a valid email" });
+}
+
 export default router;

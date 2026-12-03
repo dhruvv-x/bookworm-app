@@ -39,4 +39,12 @@ userSchema.methods.comparePassword = async function (userPassword) {
 
 const User = mongoose.model("User", userSchema);
 
+email: {
+  type: String,
+  required: true,
+  unique: true,
+  lowercase: true,
+  trim: true,
+},
+
 export default User;
