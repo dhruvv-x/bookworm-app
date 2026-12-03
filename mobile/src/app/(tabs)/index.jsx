@@ -1,7 +1,8 @@
-import { useState, useCallback, useRef, useMemo } from "react";
+import { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import {
   View,
   Text,
+  TextInput,
   FlatList,
   Image,
   ActivityIndicator,
@@ -9,7 +10,7 @@ import {
   TouchableOpacity,
   StyleSheet,
 } from "react-native";
-import { useFocusEffect } from "expo-router";
+import { useRouter, useFocusEffect } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useAuthStore } from "../../store/authStore";
@@ -18,64 +19,41 @@ import { API_URL } from "../../constants/api";
 
 const LIMIT = 5;
 
-// DiceBear ka svg avatar React Native mein nahi dikhta, png bana do
-const getAvatarUrl = (url) =>
-  url
-    ? url.replace("/svg?", "/png?")
-    : "https://api.dicebear.com/7.x/avataaars/png?seed=bookworm";
-
-const MONTHS = [
-  "Jan",
-  "Feb",
-  "Mar",
-  "Apr",
-  "May",
-  "Jun",
-  "Jul",
-  "Aug",
-  "Sep",
-  "Oct",
-  "Nov",
-  "Dec",
-];
-const formatDate = (iso) => {
-  const d = new Date(iso);
-  return `${d.getDate()} ${MONTHS[d.getMonth()]} ${d.getFullYear()}`;
-};
-
 function Stars({ rating }) {
   const COLORS = useColors();
-  const styles = useMemo(() => createStyles(COLORS), [COLORS]);
-
   return (
-    <View style={styles.stars}>
-      {[1, 2, 3, 4, 5].map((i) => (
-        <Ionicons
-          key={i}
-          name={i <= rating ? "star" : "star-outline"}
-          size={16}
-          color={i <= rating ? "#f4b400" : COLORS.textSecondary}
-          style={{ marginRight: 2 }}
-        />
-      ))}
+    <View style={{ flexDirection: "row" }}>
+      {[1, 2, 3, 4, 5].map((i) => {
+        const name =
+          rating >= i
+            ? "star"
+            : rating >= i - 0.5
+              ? "star-half"
+              : "star-outline";
+        return (
+          <Ionicons
+            key={i}
+            name={name}
+            size={16}
+            color={name === "star-outline" ? COLORS.textSecondary : "#f4b400"}
+            style={{ marginRight: 2 }}
+          />
+        );
+      })}
     </View>
   );
 }
 
-function BookCard({ item }) {
+function BookGroupCard({ item, onPress }) {
   const COLORS = useColors();
   const styles = useMemo(() => createStyles(COLORS), [COLORS]);
 
   return (
-    <View style={styles.card}>
-      <View style={styles.cardHeader}>
-        <Image
-          source={{ uri: getAvatarUrl(item.user?.profileImage) }}
-          style={styles.avatar}
-        />
-        <Text style={styles.username}>{item.user?.username}</Text>
-      </View>
-
+    <TouchableOpacity
+      style={styles.card}
+      activeOpacity={0.85}
+      onPress={onPress}
+    >
       <Image
         source={{ uri: item.image }}
         style={styles.bookImage}
@@ -83,12 +61,34 @@ function BookCard({ item }) {
       />
 
       <View style={styles.cardBody}>
-        <Text style={styles.title}>{item.title}</Text>
-        <Stars rating={item.rating} />
-        <Text style={styles.caption}>{item.caption}</Text>
-        <Text style={styles.date}>Shared on {formatDate(item.createdAt)}</Text>
+        <Text style={styles.title} numberOfLines={2}>
+          {item.title}
+        </Text>
+
+        <View style={styles.ratingRow}>
+          <Stars rating={item.avgRating} />
+          <Text style={styles.ratingText}>{item.avgRating.toFixed(1)}</Text>
+        </View>
+
+        <View style={styles.metaRow}>
+          <Ionicons
+            name="chatbubble-ellipses-outline"
+            size={15}
+            color={COLORS.textSecondary}
+          />
+          <Text style={styles.metaText}>
+            {item.reviewCount} {item.reviewCount === 1 ? "review" : "reviews"}
+          </Text>
+          {item.reviewedByMe && (
+            <View style={styles.badge}>
+              <Text style={styles.badgeText}>You reviewed</Text>
+            </View>
+          )}
+        </View>
       </View>
-    </View>
+
+      <Ionicons name="chevron-forward" size={20} color={COLORS.textSecondary} />
+    </TouchableOpacity>
   );
 }
 
@@ -98,38 +98,54 @@ export default function Home() {
 
   const { token, logout } = useAuthStore();
   const insets = useSafeAreaInsets();
+  const router = useRouter();
 
   const [books, setBooks] = useState([]);
   const [page, setPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
-  const [loading, setLoading] = useState(true); // pehli baar ki loading
+  const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState("");
 
-  const busy = useRef(false); // double request rokne ke liye
+  const [searchText, setSearchText] = useState("");
+  const [query, setQuery] = useState(""); // debounce ke baad wali value
+
+  const reqId = useRef(0); // purani request ka jawab ignore karne ke liye
+  const loadingMoreRef = useRef(false);
+
+  // Typing rukne ke 400ms baad hi search chalao
+  useEffect(() => {
+    const t = setTimeout(() => setQuery(searchText.trim()), 400);
+    return () => clearTimeout(t);
+  }, [searchText]);
 
   const fetchBooks = useCallback(
     async (pageNum = 1, isRefresh = false) => {
-      if (busy.current) return;
-      busy.current = true;
+      const myId = ++reqId.current;
 
       try {
-        if (isRefresh) setRefreshing(true);
-        else if (pageNum === 1) setLoading(true);
-        else setLoadingMore(true);
+        if (pageNum === 1) {
+          if (isRefresh) setRefreshing(true);
+          else setLoading(true);
+        } else {
+          loadingMoreRef.current = true;
+          setLoadingMore(true);
+        }
         setError("");
 
-        const response = await fetch(
-          `${API_URL}/books?page=${pageNum}&limit=${LIMIT}`,
-          {
-            headers: { Authorization: `Bearer ${token}` },
-          },
-        );
+        let url = `${API_URL}/books/grouped?page=${pageNum}&limit=${LIMIT}`;
+        if (query) url += `&search=${encodeURIComponent(query)}`;
+
+        const response = await fetch(url, {
+          headers: { Authorization: `Bearer ${token}` },
+        });
         const data = await response.json();
 
+        if (myId !== reqId.current) return; // naya search aa chuka hai, ye jawab purana hai
+
         if (response.status === 401) {
-          logout(); // token kharab/expire, login par bhej do
+          logout(); // token expire, login par bhej do
           return;
         }
         if (!response.ok)
@@ -137,108 +153,147 @@ export default function Home() {
 
         setBooks((prev) => {
           if (pageNum === 1) return data.books;
-          // duplicate hatao (same _id dobara na aaye)
-          const ids = new Set(prev.map((b) => b._id));
-          return [...prev, ...data.books.filter((b) => !ids.has(b._id))];
+          const keys = new Set(prev.map((b) => b.titleKey));
+          return [...prev, ...data.books.filter((b) => !keys.has(b.titleKey))];
         });
         setPage(data.currentPage);
         setTotalPages(data.totalPages);
       } catch (err) {
+        if (myId !== reqId.current) return;
         console.log("fetchBooks error:", err);
         setError(err.message || "Network error");
       } finally {
-        busy.current = false;
-        setLoading(false);
-        setRefreshing(false);
-        setLoadingMore(false);
+        if (myId === reqId.current) {
+          setLoading(false);
+          setRefreshing(false);
+          setLoadingMore(false);
+          loadingMoreRef.current = false;
+        }
       }
     },
-    [token],
+    [token, query],
   );
 
-  // Home tab par jab bhi aao, list fresh load ho (naya post turant dikhe)
+  // Home par aate hi aur search badalte hi list fresh load ho
   useFocusEffect(
     useCallback(() => {
-      if (token) fetchBooks(1, true);
+      if (token) fetchBooks(1);
     }, [token, fetchBooks]),
   );
 
   const handleLoadMore = () => {
-    if (!busy.current && page < totalPages) {
-      fetchBooks(page + 1);
-    }
+    if (books.length === 0 || loading || refreshing || loadingMoreRef.current)
+      return;
+    if (page >= totalPages) return;
+    fetchBooks(page + 1);
   };
 
-  const handleRefresh = () => fetchBooks(1, true);
-
-  if (loading) {
-    return (
-      <View style={styles.center}>
-        <ActivityIndicator size="large" color={COLORS.primary} />
-        <Text style={styles.hint}>Books load ho rahi hain...</Text>
-      </View>
-    );
-  }
+  const openBook = (item) =>
+    router.push(`/book/${encodeURIComponent(item.titleKey)}`);
 
   return (
     <View style={[styles.container, { paddingTop: insets.top }]}>
-      <FlatList
-        data={books}
-        keyExtractor={(item) => item._id}
-        renderItem={({ item }) => <BookCard item={item} />}
-        contentContainerStyle={styles.list}
-        showsVerticalScrollIndicator={false}
-        onEndReached={handleLoadMore}
-        onEndReachedThreshold={0.3}
-        refreshControl={
-          <RefreshControl
-            refreshing={refreshing}
-            onRefresh={handleRefresh}
-            colors={[COLORS.primary]}
-            tintColor={COLORS.primary}
+      {/* Fixed header + search */}
+      <View style={styles.header}>
+        <Text style={styles.headerTitle}>BookWorm</Text>
+        <Text style={styles.headerSub}>
+          Discover great reads from the community
+        </Text>
+
+        <View style={styles.searchBox}>
+          <Ionicons
+            name="search-outline"
+            size={20}
+            color={COLORS.textSecondary}
           />
-        }
-        ListHeaderComponent={
-          <View style={styles.header}>
-            <Text style={styles.headerTitle}>BookWorm</Text>
-            <Text style={styles.headerSub}>
-              Discover great reads from the community
-            </Text>
-          </View>
-        }
-        ListFooterComponent={
-          loadingMore ? (
-            <ActivityIndicator
-              style={{ marginVertical: 20 }}
-              color={COLORS.primary}
+          <TextInput
+            style={styles.searchInput}
+            placeholder="Search books by title"
+            placeholderTextColor={COLORS.placeholderText}
+            value={searchText}
+            onChangeText={setSearchText}
+            returnKeyType="search"
+            autoCapitalize="none"
+            autoCorrect={false}
+          />
+          {loading && books.length > 0 ? (
+            <ActivityIndicator size="small" color={COLORS.primary} />
+          ) : searchText.length > 0 ? (
+            <TouchableOpacity onPress={() => setSearchText("")} hitSlop={10}>
+              <Ionicons
+                name="close-circle"
+                size={20}
+                color={COLORS.textSecondary}
+              />
+            </TouchableOpacity>
+          ) : null}
+        </View>
+      </View>
+
+      {loading && books.length === 0 ? (
+        <View style={styles.center}>
+          <ActivityIndicator size="large" color={COLORS.primary} />
+          <Text style={styles.hint}>Books load ho rahi hain...</Text>
+        </View>
+      ) : (
+        <FlatList
+          data={books}
+          keyExtractor={(item) => item.titleKey}
+          renderItem={({ item }) => (
+            <BookGroupCard item={item} onPress={() => openBook(item)} />
+          )}
+          contentContainerStyle={styles.list}
+          showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="on-drag"
+          onEndReached={handleLoadMore}
+          onEndReachedThreshold={0.3}
+          refreshControl={
+            <RefreshControl
+              refreshing={refreshing}
+              onRefresh={() => fetchBooks(1, true)}
+              colors={[COLORS.primary]}
+              tintColor={COLORS.primary}
             />
-          ) : null
-        }
-        ListEmptyComponent={
-          <View style={styles.empty}>
-            <Ionicons
-              name="book-outline"
-              size={50}
-              color={COLORS.textSecondary}
-            />
-            <Text style={styles.emptyText}>
-              {error ? error : "Abhi koi book nahi hai"}
-            </Text>
-            {error ? (
-              <TouchableOpacity
-                style={styles.retry}
-                onPress={() => fetchBooks(1)}
-              >
-                <Text style={styles.retryText}>Retry</Text>
-              </TouchableOpacity>
-            ) : (
-              <Text style={styles.hint}>
-                Create tab se pehli book share karo
+          }
+          ListFooterComponent={
+            loadingMore ? (
+              <ActivityIndicator
+                style={{ marginVertical: 20 }}
+                color={COLORS.primary}
+              />
+            ) : null
+          }
+          ListEmptyComponent={
+            <View style={styles.empty}>
+              <Ionicons
+                name="book-outline"
+                size={50}
+                color={COLORS.textSecondary}
+              />
+              <Text style={styles.emptyText}>
+                {error
+                  ? error
+                  : query
+                    ? `"${query}" ke liye koi book nahi mili`
+                    : "Abhi koi book nahi hai"}
               </Text>
-            )}
-          </View>
-        }
-      />
+              {error ? (
+                <TouchableOpacity
+                  style={styles.retry}
+                  onPress={() => fetchBooks(1)}
+                >
+                  <Text style={styles.retryText}>Retry</Text>
+                </TouchableOpacity>
+              ) : !query ? (
+                <Text style={styles.hint}>
+                  Create tab se pehli book share karo
+                </Text>
+              ) : null}
+            </View>
+          }
+        />
+      )}
     </View>
   );
 }
@@ -246,69 +301,85 @@ export default function Home() {
 const createStyles = (COLORS) =>
   StyleSheet.create({
     container: { flex: 1, backgroundColor: COLORS.background },
-    center: {
-      flex: 1,
-      justifyContent: "center",
-      alignItems: "center",
-      backgroundColor: COLORS.background,
+    center: { flex: 1, justifyContent: "center", alignItems: "center" },
+    header: { paddingHorizontal: 16, paddingTop: 8, paddingBottom: 8 },
+    headerTitle: {
+      fontSize: 28,
+      fontWeight: "700",
+      color: COLORS.primary,
+      textAlign: "center",
     },
-    list: { padding: 16, paddingBottom: 30 },
-    header: { marginBottom: 16, alignItems: "center" },
-    headerTitle: { fontSize: 28, fontWeight: "700", color: COLORS.primary },
-    headerSub: { fontSize: 14, color: COLORS.textSecondary, marginTop: 4 },
-    card: {
-      backgroundColor: COLORS.cardBackground,
-      borderRadius: 16,
-      padding: 16,
-      marginBottom: 20,
-      borderWidth: 1,
-      borderColor: COLORS.border,
-      elevation: 2,
-      shadowColor: "#000",
-      shadowOpacity: 0.08,
-      shadowRadius: 6,
-      shadowOffset: { width: 0, height: 2 },
-    },
-    cardHeader: {
-      flexDirection: "row",
-      alignItems: "center",
+    headerSub: {
+      fontSize: 14,
+      color: COLORS.textSecondary,
+      marginTop: 4,
+      textAlign: "center",
       marginBottom: 12,
     },
-    avatar: {
-      width: 36,
-      height: 36,
-      borderRadius: 18,
-      marginRight: 10,
-      backgroundColor: COLORS.border,
-    },
-    username: { fontSize: 15, fontWeight: "600", color: COLORS.textPrimary },
-    bookImage: {
-      width: "100%",
-      height: 220,
+    searchBox: {
+      flexDirection: "row",
+      alignItems: "center",
+      backgroundColor: COLORS.inputBackground,
+      borderWidth: 1,
+      borderColor: COLORS.border,
       borderRadius: 12,
+      paddingHorizontal: 12,
+      gap: 8,
+    },
+    searchInput: { flex: 1, height: 46, color: COLORS.textDark },
+    list: { padding: 16, paddingBottom: 30 },
+    card: {
+      flexDirection: "row",
+      alignItems: "center",
+      backgroundColor: COLORS.cardBackground,
+      borderRadius: 16,
+      padding: 12,
+      marginBottom: 14,
+      borderWidth: 1,
+      borderColor: COLORS.border,
+    },
+    bookImage: {
+      width: 80,
+      height: 110,
+      borderRadius: 10,
       backgroundColor: COLORS.border,
     },
-    cardBody: { marginTop: 12 },
+    cardBody: { flex: 1, marginHorizontal: 12 },
     title: {
-      fontSize: 18,
+      fontSize: 17,
       fontWeight: "700",
       color: COLORS.textPrimary,
       marginBottom: 6,
     },
-    stars: { flexDirection: "row", marginBottom: 8 },
-    caption: {
-      fontSize: 14,
-      color: COLORS.textDark,
-      lineHeight: 20,
-      marginBottom: 8,
+    ratingRow: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 6,
+      marginBottom: 6,
     },
-    date: { fontSize: 12, color: COLORS.textSecondary },
-    empty: { alignItems: "center", marginTop: 80 },
+    ratingText: { fontSize: 14, fontWeight: "600", color: COLORS.textPrimary },
+    metaRow: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 6,
+      flexWrap: "wrap",
+    },
+    metaText: { fontSize: 13, color: COLORS.textSecondary },
+    badge: {
+      backgroundColor: COLORS.primary,
+      borderRadius: 8,
+      paddingHorizontal: 8,
+      paddingVertical: 2,
+      marginLeft: 4,
+    },
+    badgeText: { color: COLORS.white, fontSize: 11, fontWeight: "600" },
+    empty: { alignItems: "center", marginTop: 80, paddingHorizontal: 20 },
     emptyText: {
       fontSize: 16,
       fontWeight: "600",
       color: COLORS.textPrimary,
       marginTop: 12,
+      textAlign: "center",
     },
     hint: { fontSize: 13, color: COLORS.textSecondary, marginTop: 6 },
     retry: {
