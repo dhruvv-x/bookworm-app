@@ -19,6 +19,9 @@ const deleteCloudinaryImage = async (url) => {
   }
 };
 
+const escapeRegex = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const round1 = (n) => Math.round(n * 10) / 10;
+
 router.post("/", protectRoute, async (req, res) => {
   try {
     const { title, caption, rating, image } = req.body;
@@ -74,6 +77,7 @@ router.post("/", protectRoute, async (req, res) => {
   }
 });
 
+// Purana flat feed (ab mobile isko use nahi karega, par rehne do)
 router.get("/", protectRoute, async (req, res) => {
   try {
     const page = parseInt(req.query.page) || 1;
@@ -81,7 +85,7 @@ router.get("/", protectRoute, async (req, res) => {
     const skip = (page - 1) * limit;
 
     const books = await Book.find()
-      .sort({ createdAt: -1 }) // sabse nayi pehle
+      .sort({ createdAt: -1 })
       .skip(skip)
       .limit(limit)
       .populate("user", "username profileImage");
@@ -96,6 +100,110 @@ router.get("/", protectRoute, async (req, res) => {
     });
   } catch (error) {
     console.log("Error in get all books route", error);
+    res.status(500).json({ message: "Internal server error" });
+  }
+});
+
+// Book-wise grouped feed + search
+// GET /api/books/grouped?page=1&limit=5&search=harry
+router.get("/grouped", protectRoute, async (req, res) => {
+  try {
+    const page = Math.max(parseInt(req.query.page) || 1, 1);
+    const limit = Math.min(Math.max(parseInt(req.query.limit) || 5, 1), 20);
+    const skip = (page - 1) * limit;
+
+    const pipeline = [];
+
+    // Search: har word titleKey mein kahin bhi mile ("potter harry" bhi "harry potter 1" dhoondh lega)
+    const searchKey = makeTitleKey(req.query.search || "");
+    if (searchKey) {
+      pipeline.push({
+        $match: {
+          $and: searchKey
+            .split(" ")
+            .map((word) => ({ titleKey: { $regex: escapeRegex(word) } })),
+        },
+      });
+    }
+
+    pipeline.push(
+      { $sort: { createdAt: -1 } }, // $first ab sabse nayi post dega
+      {
+        $group: {
+          _id: "$titleKey",
+          title: { $first: "$title" },
+          image: { $first: "$image" }, // sabse naye review ki cover image
+          avgRating: { $avg: "$rating" },
+          reviewCount: { $sum: 1 },
+          latestAt: { $max: "$createdAt" },
+          reviewedByMe: {
+            $max: { $cond: [{ $eq: ["$user", req.user._id] }, 1, 0] },
+          },
+        },
+      },
+      { $sort: { latestAt: -1 } },
+      {
+        $facet: {
+          data: [{ $skip: skip }, { $limit: limit }],
+          total: [{ $count: "count" }],
+        },
+      },
+    );
+
+    const [result] = await Book.aggregate(pipeline);
+    const totalBooks = result.total[0]?.count || 0;
+
+    const books = result.data.map((g) => ({
+      titleKey: g._id,
+      title: g.title,
+      image: g.image,
+      avgRating: round1(g.avgRating),
+      reviewCount: g.reviewCount,
+      latestAt: g.latestAt,
+      reviewedByMe: g.reviewedByMe === 1,
+    }));
+
+    res.json({
+      books,
+      currentPage: page,
+      totalBooks,
+      totalPages: Math.ceil(totalBooks / limit),
+    });
+  } catch (error) {
+    console.log("Error in grouped books route", error);
+    res.status(500).json({ message: "Internal server error" });
+  }
+});
+
+// Ek book ke saare reviews
+// GET /api/books/group/harry%20potter%201
+router.get("/group/:titleKey", protectRoute, async (req, res) => {
+  try {
+    const titleKey = makeTitleKey(req.params.titleKey);
+
+    const reviews = await Book.find({ titleKey })
+      .sort({ createdAt: -1 })
+      .populate("user", "username profileImage");
+
+    if (reviews.length === 0) {
+      return res.status(404).json({ message: "Book not found" });
+    }
+
+    const avg = reviews.reduce((sum, r) => sum + r.rating, 0) / reviews.length;
+
+    res.json({
+      titleKey,
+      title: reviews[0].title,
+      image: reviews[0].image,
+      avgRating: round1(avg),
+      reviewCount: reviews.length,
+      reviewedByMe: reviews.some(
+        (r) => r.user && r.user._id.toString() === req.user._id.toString(),
+      ),
+      reviews,
+    });
+  } catch (error) {
+    console.log("Error in group detail route", error);
     res.status(500).json({ message: "Internal server error" });
   }
 });
