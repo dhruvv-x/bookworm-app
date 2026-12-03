@@ -10,7 +10,7 @@ import {
   Alert,
   StyleSheet,
 } from "react-native";
-import { useFocusEffect } from "expo-router";
+import { useFocusEffect, useRouter } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useAuthStore } from "../../store/authStore";
@@ -67,6 +67,7 @@ export default function Profile() {
   const { user, token, logout } = useAuthStore();
   const { themeName, setTheme } = useThemeStore();
   const insets = useSafeAreaInsets();
+  const router = useRouter();
 
   const [books, setBooks] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -145,6 +146,18 @@ export default function Profile() {
     ]);
   };
 
+  const openEdit = (item) =>
+    router.push({
+      pathname: "/edit/[id]",
+      params: {
+        id: item._id,
+        title: item.title,
+        caption: item.caption,
+        rating: String(item.rating),
+        image: item.image,
+      },
+    });
+
   const renderBook = ({ item }) => (
     <View style={styles.bookItem}>
       <Image source={{ uri: item.image }} style={styles.bookImage} />
@@ -156,20 +169,31 @@ export default function Profile() {
         <Text style={styles.bookCaption} numberOfLines={2}>
           {item.caption}
         </Text>
-        <Text style={styles.bookDate}>{formatDate(item.createdAt)}</Text>
+        <Text style={styles.bookDate}>
+          {formatDate(item.createdAt)}
+          {item.editedAt ? " (Edited)" : ""}
+        </Text>
       </View>
 
-      <TouchableOpacity
-        style={styles.deleteButton}
-        onPress={() => confirmDelete(item._id)}
-        disabled={deletingId === item._id}
-      >
-        {deletingId === item._id ? (
-          <ActivityIndicator size="small" color={COLORS.primary} />
-        ) : (
-          <Ionicons name="trash-outline" size={20} color="#d32f2f" />
-        )}
-      </TouchableOpacity>
+      <View style={styles.actions}>
+        <TouchableOpacity
+          style={styles.deleteButton}
+          onPress={() => openEdit(item)}
+        >
+          <Ionicons name="create-outline" size={20} color={COLORS.primary} />
+        </TouchableOpacity>
+        <TouchableOpacity
+          style={styles.deleteButton}
+          onPress={() => confirmDelete(item._id)}
+          disabled={deletingId === item._id}
+        >
+          {deletingId === item._id ? (
+            <ActivityIndicator size="small" color={COLORS.primary} />
+          ) : (
+            <Ionicons name="trash-outline" size={20} color="#d32f2f" />
+          )}
+        </TouchableOpacity>
+      </View>
     </View>
   );
 
@@ -381,7 +405,8 @@ const createStyles = (COLORS) =>
     bookTitle: { fontSize: 16, fontWeight: "700", color: COLORS.textPrimary },
     bookCaption: { fontSize: 13, color: COLORS.textDark, marginBottom: 4 },
     bookDate: { fontSize: 12, color: COLORS.textSecondary },
-    deleteButton: { padding: 8, marginLeft: 4 },
+    deleteButton: { padding: 8 },
+    actions: { alignItems: "center", marginLeft: 4 },
     empty: { alignItems: "center", marginTop: 40 },
     emptyText: {
       fontSize: 16,

@@ -10,6 +10,7 @@ import {
   Platform,
   ActivityIndicator,
   Alert,
+  Keyboard,
   StyleSheet,
 } from "react-native";
 import { useRouter } from "expo-router";
@@ -31,6 +32,7 @@ export default function Create() {
   const [imageBase64, setImageBase64] = useState(null);
   const [mimeType, setMimeType] = useState("image/jpeg");
   const [loading, setLoading] = useState(false);
+  const [picking, setPicking] = useState(false);
 
   const { token } = useAuthStore();
   const router = useRouter();
@@ -43,17 +45,12 @@ export default function Create() {
     setMimeType("image/jpeg");
   };
 
+  // Dobara tap ignore jab tak picker khul raha ho, keyboard pehle band
   const pickImage = async () => {
+    if (picking) return;
+    Keyboard.dismiss();
     try {
-      const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
-      if (!perm.granted) {
-        Alert.alert(
-          "Permission chahiye",
-          "Gallery access allow karo taki cover image choose ho sake.",
-        );
-        return;
-      }
-
+      setPicking(true);
       const result = await ImagePicker.launchImageLibraryAsync({
         mediaTypes: ["images"],
         allowsEditing: true,
@@ -71,6 +68,8 @@ export default function Create() {
     } catch (error) {
       console.log("pickImage error:", error);
       Alert.alert("Error", "Image choose nahi ho payi");
+    } finally {
+      setPicking(false);
     }
   };
 
@@ -204,6 +203,12 @@ export default function Create() {
                 <Ionicons name="close" size={18} color="#fff" />
               </TouchableOpacity>
             ) : null}
+
+            {picking && (
+              <View style={styles.pickingOverlay}>
+                <ActivityIndicator color={COLORS.primary} />
+              </View>
+            )}
           </View>
 
           {/* Caption */}
@@ -289,6 +294,12 @@ const createStyles = (COLORS) =>
     preview: { width: "100%", height: "100%" },
     placeholder: { flex: 1, justifyContent: "center", alignItems: "center" },
     placeholderText: { color: COLORS.textSecondary, marginTop: 8 },
+    pickingOverlay: {
+      ...StyleSheet.absoluteFillObject,
+      backgroundColor: "rgba(0,0,0,0.25)",
+      justifyContent: "center",
+      alignItems: "center",
+    },
     removeBtn: {
       position: "absolute",
       top: 8,

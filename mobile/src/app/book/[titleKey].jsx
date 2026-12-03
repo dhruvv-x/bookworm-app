@@ -7,6 +7,7 @@ import {
   ActivityIndicator,
   RefreshControl,
   TouchableOpacity,
+  Alert,
   StyleSheet,
 } from "react-native";
 import { useLocalSearchParams, useRouter, useFocusEffect } from "expo-router";
@@ -79,6 +80,7 @@ export default function BookDetail() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState("");
+  const [deletingId, setDeletingId] = useState(null);
 
   const fetchDetail = useCallback(
     async (isRefresh = false) => {
@@ -130,6 +132,41 @@ export default function BookDetail() {
       },
     });
 
+  const deleteReview = async (id) => {
+    try {
+      setDeletingId(id);
+      const response = await fetch(`${API_URL}/books/${id}`, {
+        method: "DELETE",
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const json = await response.json();
+      if (response.status === 401) {
+        logout();
+        return;
+      }
+      if (!response.ok) throw new Error(json.message || "Delete nahi hui");
+
+      // Last review thi to book hi gayab, wapas Home par
+      if ((data?.reviews?.length || 0) <= 1) {
+        router.back();
+        return;
+      }
+      fetchDetail();
+    } catch (err) {
+      console.log("deleteReview error:", err);
+      Alert.alert("Error", err.message || "Delete nahi ho payi");
+    } finally {
+      setDeletingId(null);
+    }
+  };
+
+  const confirmDelete = (id) => {
+    Alert.alert("Delete Review", "Kya aap ye review delete karna chahte ho?", [
+      { text: "Cancel", style: "cancel" },
+      { text: "Delete", style: "destructive", onPress: () => deleteReview(id) },
+    ]);
+  };
+
   const renderReview = ({ item }) => {
     const isMine =
       user && item.user && String(item.user._id) === String(user.id);
@@ -158,17 +195,31 @@ export default function BookDetail() {
           </View>
           <Stars rating={item.rating} size={14} />
           {isMine && (
-            <TouchableOpacity
-              style={styles.editBtn}
-              onPress={() => openEdit(item)}
-              hitSlop={8}
-            >
-              <Ionicons
-                name="create-outline"
-                size={20}
-                color={COLORS.primary}
-              />
-            </TouchableOpacity>
+            <>
+              <TouchableOpacity
+                style={styles.editBtn}
+                onPress={() => openEdit(item)}
+                hitSlop={8}
+              >
+                <Ionicons
+                  name="create-outline"
+                  size={20}
+                  color={COLORS.primary}
+                />
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={styles.editBtn}
+                onPress={() => confirmDelete(item._id)}
+                disabled={deletingId === item._id}
+                hitSlop={8}
+              >
+                {deletingId === item._id ? (
+                  <ActivityIndicator size="small" color={COLORS.primary} />
+                ) : (
+                  <Ionicons name="trash-outline" size={20} color="#d32f2f" />
+                )}
+              </TouchableOpacity>
+            </>
           )}
         </View>
         <Text style={styles.caption}>{item.caption}</Text>
