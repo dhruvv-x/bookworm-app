@@ -1,59 +1,350 @@
-import { useMemo } from "react";
-import { View, Text, TouchableOpacity, StyleSheet } from "react-native";
-import { useLocalSearchParams, useRouter } from "expo-router";
+import { useState, useCallback, useMemo } from "react";
+import {
+  View,
+  Text,
+  FlatList,
+  Image,
+  ActivityIndicator,
+  RefreshControl,
+  TouchableOpacity,
+  StyleSheet,
+} from "react-native";
+import { useLocalSearchParams, useRouter, useFocusEffect } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useAuthStore } from "../../store/authStore";
 import { useColors } from "../../store/themeStore";
+import { API_URL } from "../../constants/api";
+
+// DiceBear svg React Native mein nahi dikhta, png bana do
+const getAvatarUrl = (url) =>
+  url
+    ? url.replace("/svg?", "/png?")
+    : "https://api.dicebear.com/7.x/avataaars/png?seed=bookworm";
+
+const MONTHS = [
+  "Jan",
+  "Feb",
+  "Mar",
+  "Apr",
+  "May",
+  "Jun",
+  "Jul",
+  "Aug",
+  "Sep",
+  "Oct",
+  "Nov",
+  "Dec",
+];
+const formatDate = (iso) => {
+  const d = new Date(iso);
+  return `${d.getDate()} ${MONTHS[d.getMonth()]} ${d.getFullYear()}`;
+};
+
+function Stars({ rating, size = 16 }) {
+  const COLORS = useColors();
+  return (
+    <View style={{ flexDirection: "row" }}>
+      {[1, 2, 3, 4, 5].map((i) => {
+        const name =
+          rating >= i
+            ? "star"
+            : rating >= i - 0.5
+              ? "star-half"
+              : "star-outline";
+        return (
+          <Ionicons
+            key={i}
+            name={name}
+            size={size}
+            color={name === "star-outline" ? COLORS.textSecondary : "#f4b400"}
+            style={{ marginRight: 2 }}
+          />
+        );
+      })}
+    </View>
+  );
+}
 
 export default function BookDetail() {
   const COLORS = useColors();
   const styles = useMemo(() => createStyles(COLORS), [COLORS]);
+
   const { titleKey } = useLocalSearchParams();
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const { token, user, logout } = useAuthStore();
+
+  const [data, setData] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [error, setError] = useState("");
+
+  const fetchDetail = useCallback(
+    async (isRefresh = false) => {
+      try {
+        if (isRefresh) setRefreshing(true);
+        else setLoading(true);
+        setError("");
+
+        const response = await fetch(
+          `${API_URL}/books/group/${encodeURIComponent(String(titleKey))}`,
+          { headers: { Authorization: `Bearer ${token}` } },
+        );
+        const json = await response.json();
+
+        if (response.status === 401) {
+          logout();
+          return;
+        }
+        if (!response.ok) throw new Error(json.message || "Book load nahi hui");
+
+        setData(json);
+      } catch (err) {
+        console.log("fetchDetail error:", err);
+        setError(err.message || "Network error");
+      } finally {
+        setLoading(false);
+        setRefreshing(false);
+      }
+    },
+    [token, titleKey],
+  );
+
+  // Edit se wapas aate hi list fresh load ho
+  useFocusEffect(
+    useCallback(() => {
+      if (token) fetchDetail();
+    }, [fetchDetail, token]),
+  );
+
+  const openEdit = (item) =>
+    router.push({
+      pathname: "/edit/[id]",
+      params: {
+        id: item._id,
+        title: data.title,
+        caption: item.caption,
+        rating: String(item.rating),
+        image: item.image,
+      },
+    });
+
+  const renderReview = ({ item }) => {
+    const isMine =
+      user && item.user && String(item.user._id) === String(user.id);
+    return (
+      <View style={styles.reviewCard}>
+        <View style={styles.reviewHeader}>
+          <Image
+            source={{ uri: getAvatarUrl(item.user?.profileImage) }}
+            style={styles.avatar}
+          />
+          <View style={{ flex: 1 }}>
+            <View style={styles.nameRow}>
+              <Text style={styles.username} numberOfLines={1}>
+                {item.user?.username || "Deleted user"}
+              </Text>
+              {isMine && (
+                <View style={styles.badge}>
+                  <Text style={styles.badgeText}>You</Text>
+                </View>
+              )}
+            </View>
+            <Text style={styles.date}>
+              {formatDate(item.createdAt)}
+              {item.editedAt ? ` (Edited ${formatDate(item.editedAt)})` : ""}
+            </Text>
+          </View>
+          <Stars rating={item.rating} size={14} />
+          {isMine && (
+            <TouchableOpacity
+              style={styles.editBtn}
+              onPress={() => openEdit(item)}
+              hitSlop={8}
+            >
+              <Ionicons
+                name="create-outline"
+                size={20}
+                color={COLORS.primary}
+              />
+            </TouchableOpacity>
+          )}
+        </View>
+        <Text style={styles.caption}>{item.caption}</Text>
+      </View>
+    );
+  };
+
+  const header = data ? (
+    <View style={styles.headerCard}>
+      <Image
+        source={{ uri: data.image }}
+        style={styles.cover}
+        resizeMode="cover"
+      />
+      <Text style={styles.title}>{data.title}</Text>
+
+      <View style={styles.avgRow}>
+        <Stars rating={data.avgRating} size={20} />
+        <Text style={styles.avgText}>{data.avgRating.toFixed(1)}</Text>
+      </View>
+
+      <View style={styles.avgRow}>
+        <Text style={styles.count}>
+          {data.reviewCount} {data.reviewCount === 1 ? "review" : "reviews"}
+        </Text>
+        {data.reviewedByMe && (
+          <View style={styles.badge}>
+            <Text style={styles.badgeText}>You reviewed</Text>
+          </View>
+        )}
+      </View>
+
+      <Text style={styles.sectionTitle}>All Reviews</Text>
+    </View>
+  ) : null;
 
   return (
-    <View style={[styles.container, { paddingTop: insets.top + 12 }]}>
+    <View style={[styles.container, { paddingTop: insets.top + 8 }]}>
       <TouchableOpacity style={styles.back} onPress={() => router.back()}>
         <Ionicons name="arrow-back" size={22} color={COLORS.primary} />
         <Text style={styles.backText}>Back</Text>
       </TouchableOpacity>
 
-      <View style={styles.center}>
-        <Text style={styles.title}>{String(titleKey)}</Text>
-        <Text style={styles.hint}>
-          Saare reviews wali screen agle step (Step 38) mein banegi.
-        </Text>
-      </View>
+      {loading && !data ? (
+        <View style={styles.center}>
+          <ActivityIndicator size="large" color={COLORS.primary} />
+        </View>
+      ) : error && !data ? (
+        <View style={styles.center}>
+          <Ionicons
+            name="alert-circle-outline"
+            size={50}
+            color={COLORS.textSecondary}
+          />
+          <Text style={styles.errorText}>{error}</Text>
+          <TouchableOpacity style={styles.retry} onPress={() => fetchDetail()}>
+            <Text style={styles.retryText}>Retry</Text>
+          </TouchableOpacity>
+        </View>
+      ) : (
+        <FlatList
+          data={data?.reviews || []}
+          keyExtractor={(item) => item._id}
+          renderItem={renderReview}
+          ListHeaderComponent={header}
+          contentContainerStyle={styles.list}
+          showsVerticalScrollIndicator={false}
+          refreshControl={
+            <RefreshControl
+              refreshing={refreshing}
+              onRefresh={() => fetchDetail(true)}
+              colors={[COLORS.primary]}
+              tintColor={COLORS.primary}
+            />
+          }
+        />
+      )}
     </View>
   );
 }
 
 const createStyles = (COLORS) =>
   StyleSheet.create({
-    container: {
-      flex: 1,
-      backgroundColor: COLORS.background,
-      paddingHorizontal: 16,
-    },
-    back: { flexDirection: "row", alignItems: "center", gap: 6 },
-    backText: { color: COLORS.primary, fontSize: 16, fontWeight: "600" },
-    center: {
-      flex: 1,
-      justifyContent: "center",
+    container: { flex: 1, backgroundColor: COLORS.background },
+    back: {
+      flexDirection: "row",
       alignItems: "center",
-      padding: 20,
+      gap: 6,
+      paddingHorizontal: 16,
+      paddingBottom: 8,
+    },
+    backText: { color: COLORS.primary, fontSize: 16, fontWeight: "600" },
+    center: { flex: 1, justifyContent: "center", alignItems: "center" },
+    list: { padding: 16, paddingBottom: 40 },
+    headerCard: { alignItems: "center", marginBottom: 8 },
+    cover: {
+      width: "100%",
+      height: 220,
+      borderRadius: 16,
+      backgroundColor: COLORS.border,
     },
     title: {
-      fontSize: 22,
+      fontSize: 24,
       fontWeight: "700",
       color: COLORS.textPrimary,
       textAlign: "center",
+      marginTop: 14,
+      marginBottom: 8,
     },
-    hint: {
-      fontSize: 14,
-      color: COLORS.textSecondary,
+    avgRow: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 8,
+      marginBottom: 6,
+    },
+    avgText: { fontSize: 18, fontWeight: "700", color: COLORS.textPrimary },
+    count: { fontSize: 14, color: COLORS.textSecondary },
+    sectionTitle: {
+      alignSelf: "flex-start",
+      fontSize: 18,
+      fontWeight: "700",
+      color: COLORS.textPrimary,
+      marginTop: 18,
+      marginBottom: 4,
+    },
+    reviewCard: {
+      backgroundColor: COLORS.cardBackground,
+      borderRadius: 14,
+      padding: 14,
       marginTop: 10,
-      textAlign: "center",
+      borderWidth: 1,
+      borderColor: COLORS.border,
     },
+    reviewHeader: { flexDirection: "row", alignItems: "center", gap: 10 },
+    avatar: {
+      width: 40,
+      height: 40,
+      borderRadius: 20,
+      backgroundColor: COLORS.border,
+    },
+    nameRow: { flexDirection: "row", alignItems: "center", gap: 6 },
+    username: {
+      fontSize: 15,
+      fontWeight: "700",
+      color: COLORS.textPrimary,
+      flexShrink: 1,
+    },
+    date: { fontSize: 12, color: COLORS.textSecondary, marginTop: 2 },
+    editBtn: { padding: 4 },
+    caption: {
+      fontSize: 14,
+      color: COLORS.textDark,
+      marginTop: 10,
+      lineHeight: 20,
+    },
+    badge: {
+      backgroundColor: COLORS.primary,
+      borderRadius: 8,
+      paddingHorizontal: 8,
+      paddingVertical: 2,
+    },
+    badgeText: { color: COLORS.white, fontSize: 11, fontWeight: "600" },
+    errorText: {
+      fontSize: 16,
+      fontWeight: "600",
+      color: COLORS.textPrimary,
+      marginTop: 12,
+      textAlign: "center",
+      paddingHorizontal: 20,
+    },
+    retry: {
+      marginTop: 14,
+      backgroundColor: COLORS.primary,
+      paddingHorizontal: 24,
+      paddingVertical: 10,
+      borderRadius: 10,
+    },
+    retryText: { color: COLORS.white, fontWeight: "600" },
   });

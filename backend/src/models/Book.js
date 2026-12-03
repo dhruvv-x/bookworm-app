@@ -26,6 +26,11 @@ const bookSchema = new mongoose.Schema(
       min: 1,
       max: 5,
     },
+    // review edit hua to yahan time set hota hai, nahi to null
+    editedAt: {
+      type: Date,
+      default: null,
+    },
     user: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "User",

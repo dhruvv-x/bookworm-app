@@ -22,6 +22,10 @@ const deleteCloudinaryImage = async (url) => {
 const escapeRegex = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const round1 = (n) => Math.round(n * 10) / 10;
 
+// Sirf base64 image data allow, kisi bhi URL ko Cloudinary fetch na kare
+const isImageData = (s) => typeof s === "string" && s.startsWith("data:image/");
+const isValidRating = (n) => Number.isInteger(n) && n >= 1 && n <= 5;
+
 router.post("/", protectRoute, async (req, res) => {
   try {
     const { title, caption, rating, image } = req.body;
@@ -29,13 +33,21 @@ router.post("/", protectRoute, async (req, res) => {
     if (!title || !caption || !rating || !image) {
       return res.status(400).json({ message: "Please provide all fields" });
     }
-    if (typeof title !== "string") {
-      return res.status(400).json({ message: "Invalid title" });
+    if (typeof title !== "string" || typeof caption !== "string") {
+      return res.status(400).json({ message: "Invalid title or caption" });
+    }
+    if (!isImageData(image)) {
+      return res.status(400).json({ message: "Invalid image" });
+    }
+    const numRating = Number(rating);
+    if (!isValidRating(numRating)) {
+      return res.status(400).json({ message: "Rating 1 se 5 ke beech ho" });
     }
 
     const cleanTitle = title.trim();
+    const cleanCaption = caption.trim();
     const titleKey = makeTitleKey(cleanTitle);
-    if (!titleKey) {
+    if (!titleKey || !cleanCaption) {
       return res.status(400).json({
         message: "Title mein kam se kam ek letter ya number hona chahiye",
       });
@@ -53,8 +65,8 @@ router.post("/", protectRoute, async (req, res) => {
     const newBook = new Book({
       title: cleanTitle,
       titleKey,
-      caption,
-      rating,
+      caption: cleanCaption,
+      rating: numRating,
       image: imageUrl,
       user: req.user._id,
     });
@@ -67,13 +79,73 @@ router.post("/", protectRoute, async (req, res) => {
         await deleteCloudinaryImage(imageUrl);
         return res.status(409).json({ message: DUPLICATE_MESSAGE });
       }
+      await deleteCloudinaryImage(imageUrl);
       throw saveError;
     }
 
     res.status(201).json(newBook);
   } catch (error) {
     console.log("Error creating book", error);
-    res.status(500).json({ message: error.message });
+    res.status(500).json({ message: "Internal server error" });
+  }
+});
+
+// Review edit: caption, rating, aur optional nayi image. Title nahi badalta.
+router.put("/:id", protectRoute, async (req, res) => {
+  let newImageUrl = null;
+  try {
+    const book = await Book.findById(req.params.id);
+    if (!book) {
+      return res.status(404).json({ message: "Book not found" });
+    }
+    if (book.user.toString() !== req.user._id.toString()) {
+      return res.status(403).json({ message: "Unauthorized" });
+    }
+
+    const { caption, rating, image } = req.body;
+
+    const newCaption =
+      typeof caption === "string" ? caption.trim() : book.caption;
+    if (!newCaption) {
+      return res.status(400).json({ message: "Caption khaali nahi ho sakta" });
+    }
+
+    const newRating = rating === undefined ? book.rating : Number(rating);
+    if (!isValidRating(newRating)) {
+      return res.status(400).json({ message: "Rating 1 se 5 ke beech ho" });
+    }
+
+    if (image) {
+      if (!isImageData(image)) {
+        return res.status(400).json({ message: "Invalid image" });
+      }
+      const uploadResponse = await cloudinary.uploader.upload(image);
+      newImageUrl = uploadResponse.secure_url;
+    }
+
+    const changed =
+      newCaption !== book.caption ||
+      newRating !== book.rating ||
+      Boolean(newImageUrl);
+
+    // Kuch nahi badla to "Edited" mat lagao
+    if (!changed) return res.json(book);
+
+    const oldImage = book.image;
+    book.caption = newCaption;
+    book.rating = newRating;
+    if (newImageUrl) book.image = newImageUrl;
+    book.editedAt = new Date();
+
+    await book.save();
+
+    if (newImageUrl) await deleteCloudinaryImage(oldImage);
+
+    res.json(book);
+  } catch (error) {
+    if (newImageUrl) await deleteCloudinaryImage(newImageUrl);
+    console.log("Error editing book", error);
+    res.status(500).json({ message: "Internal server error" });
   }
 });
 
@@ -127,7 +199,7 @@ router.get("/grouped", protectRoute, async (req, res) => {
     }
 
     pipeline.push(
-      { $sort: { createdAt: 1 } }, // $first ab sabse nayi post dega
+      { $sort: { createdAt: -1 } }, // $first ab sabse nayi post dega
       {
         $group: {
           _id: "$titleKey",
@@ -193,8 +265,8 @@ router.get("/group/:titleKey", protectRoute, async (req, res) => {
 
     res.json({
       titleKey,
-      title: reviews[reviews.length - 1].title,
-      image: reviews[reviews.length - 1].image,
+      title: reviews[0].title,
+      image: reviews[0].image, // sabse nayi review ki cover
       avgRating: round1(avg),
       reviewCount: reviews.length,
       reviewedByMe: reviews.some(
@@ -229,7 +301,7 @@ router.delete("/:id", protectRoute, async (req, res) => {
     }
 
     if (book.user.toString() !== req.user._id.toString()) {
-      return res.status(401).json({ message: "Unauthorized" });
+      return res.status(403).json({ message: "Unauthorized" });
     }
 
     await deleteCloudinaryImage(book.image);

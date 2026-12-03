@@ -36,6 +36,13 @@ export default function Create() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
 
+  // Galat image chun li to cross se hata do, phir dobara choose karo
+  const removeImage = () => {
+    setImageUri(null);
+    setImageBase64(null);
+    setMimeType("image/jpeg");
+  };
+
   const pickImage = async () => {
     try {
       const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
@@ -100,8 +107,7 @@ export default function Create() {
       setTitle("");
       setCaption("");
       setRating(0);
-      setImageUri(null);
-      setImageBase64(null);
+      removeImage();
 
       Alert.alert("Success", "Tumhari book share ho gayi!");
       router.replace("/(tabs)");
@@ -167,20 +173,38 @@ export default function Create() {
 
           {/* Image */}
           <Text style={styles.label}>Book Image</Text>
-          <TouchableOpacity style={styles.imagePicker} onPress={pickImage}>
+          <View style={styles.imagePicker}>
+            <TouchableOpacity
+              style={{ flex: 1 }}
+              onPress={pickImage}
+              activeOpacity={0.8}
+            >
+              {imageUri ? (
+                <Image source={{ uri: imageUri }} style={styles.preview} />
+              ) : (
+                <View style={styles.placeholder}>
+                  <Ionicons
+                    name="image-outline"
+                    size={40}
+                    color={COLORS.textSecondary}
+                  />
+                  <Text style={styles.placeholderText}>
+                    Tap to select image
+                  </Text>
+                </View>
+              )}
+            </TouchableOpacity>
+
             {imageUri ? (
-              <Image source={{ uri: imageUri }} style={styles.preview} />
-            ) : (
-              <View style={styles.placeholder}>
-                <Ionicons
-                  name="image-outline"
-                  size={40}
-                  color={COLORS.textSecondary}
-                />
-                <Text style={styles.placeholderText}>Tap to select image</Text>
-              </View>
-            )}
-          </TouchableOpacity>
+              <TouchableOpacity
+                style={styles.removeBtn}
+                onPress={removeImage}
+                hitSlop={8}
+              >
+                <Ionicons name="close" size={18} color="#fff" />
+              </TouchableOpacity>
+            ) : null}
+          </View>
 
           {/* Caption */}
           <Text style={styles.label}>Caption</Text>
@@ -265,6 +289,17 @@ const createStyles = (COLORS) =>
     preview: { width: "100%", height: "100%" },
     placeholder: { flex: 1, justifyContent: "center", alignItems: "center" },
     placeholderText: { color: COLORS.textSecondary, marginTop: 8 },
+    removeBtn: {
+      position: "absolute",
+      top: 8,
+      right: 8,
+      width: 30,
+      height: 30,
+      borderRadius: 15,
+      backgroundColor: "rgba(0,0,0,0.65)",
+      justifyContent: "center",
+      alignItems: "center",
+    },
     textArea: {
       backgroundColor: COLORS.inputBackground,
       borderWidth: 1,
