@@ -7,6 +7,7 @@ import * as Notifications from "expo-notifications";
 import { useAuthStore } from "../store/authStore";
 import { useThemeStore, useColors } from "../store/themeStore";
 import { registerForPushAsync } from "../lib/pushNotifications";
+import { connectSocket, disconnectSocket } from "../lib/socket";
 
 export default function RootLayout() {
   const router = useRouter();
@@ -40,6 +41,12 @@ export default function RootLayout() {
   // Once signed in: ask for notification permission + save the push token
   useEffect(() => {
     if (isSignedIn) registerForPushAsync();
+  }, [isSignedIn]);
+
+  // Live updates: open the socket while signed in, close it on logout
+  useEffect(() => {
+    if (isSignedIn) connectSocket();
+    else disconnectSocket();
   }, [isSignedIn]);
 
   // Tapping a notification (also works when the app was fully closed)

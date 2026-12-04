@@ -1,4 +1,4 @@
-import { useState, useCallback, useMemo } from "react";
+import { useState, useEffect, useCallback, useMemo } from "react";
 import {
   View,
   Text,
@@ -17,6 +17,7 @@ import { useAuthStore } from "../../store/authStore";
 import { useColors } from "../../store/themeStore";
 import { API_URL } from "../../constants/api";
 import { authFetch } from "../../lib/apiClient";
+import { joinBook, leaveBook, onSocket } from "../../lib/socket";
 
 // DiceBear svg React Native mein nahi dikhta, png bana do
 const getAvatarUrl = (url) =>
@@ -67,6 +68,27 @@ function Stars({ rating, size = 16 }) {
     </View>
   );
 }
+
+const round1 = (n) => Math.round(n * 10) / 10;
+
+// Rebuild the summary numbers from the review list, so live events
+// (new / edited / deleted review) keep count and average correct.
+const rebuild = (prev, reviews, myId) => {
+  const oldest = reviews[reviews.length - 1]; // list is newest-first
+  return {
+    ...prev,
+    reviews,
+    reviewCount: reviews.length,
+    avgRating: reviews.length
+      ? round1(reviews.reduce((sum, r) => sum + r.rating, 0) / reviews.length)
+      : 0,
+    reviewedByMe: reviews.some(
+      (r) => r.user && String(r.user._id) === myId,
+    ),
+    // Same rule as the server: the group cover/title come from the oldest review
+    ...(oldest ? { title: oldest.title, image: oldest.image } : {}),
+  };
+};
 
 export default function BookDetail() {
   const COLORS = useColors();
@@ -119,6 +141,60 @@ export default function BookDetail() {
       if (user) fetchDetail();
     }, [fetchDetail, user]),
   );
+
+  // Live reviews: sit in this book's room while the screen is focused
+  useFocusEffect(
+    useCallback(() => {
+      const key = String(titleKey);
+      joinBook(key);
+      return () => leaveBook(key);
+    }, [titleKey]),
+  );
+
+  useEffect(() => {
+    if (!user) return;
+    const myId = String(user.id);
+
+    // Every handler is safe to run twice (my own action also comes back as an event)
+    const offNew = onSocket("review:new", (review) =>
+      setData((prev) => {
+        if (!prev || prev.reviews.some((r) => r._id === review._id)) return prev;
+        return rebuild(prev, [review, ...prev.reviews], myId);
+      }),
+    );
+    const offUpdated = onSocket("review:updated", (review) =>
+      setData((prev) =>
+        prev
+          ? rebuild(
+              prev,
+              prev.reviews.map((r) => (r._id === review._id ? review : r)),
+              myId,
+            )
+          : prev,
+      ),
+    );
+    const offDeleted = onSocket("review:deleted", ({ id }) =>
+      setData((prev) => {
+        if (!prev) return prev;
+        const reviews = prev.reviews.filter((r) => r._id !== id);
+        if (reviews.length === prev.reviews.length) return prev;
+        return rebuild(prev, reviews, myId);
+      }),
+    );
+    const offResync = onSocket("resync", () => fetchDetail(true)); // missed events
+
+    return () => {
+      offNew();
+      offUpdated();
+      offDeleted();
+      offResync();
+    };
+  }, [user, fetchDetail]);
+
+  // The last review of this book was deleted by someone else: nothing left to show
+  useEffect(() => {
+    if (data && data.reviews.length === 0 && router.canGoBack()) router.back();
+  }, [data]);
 
   const openEdit = (item) =>
     router.push({

@@ -1,3 +1,4 @@
+import http from "http";
 import express from "express";
 import cors from "cors";
 import "dotenv/config";
@@ -6,6 +7,7 @@ import authRoutes from "./routes/authRoutes.js";
 import bookRoutes from "./routes/bookRoutes.js";
 import notificationRoutes from "./routes/notificationRoutes.js";
 import { connectDB } from "./lib/db.js";
+import { initSocket } from "./lib/socket.js";
 import job from "./lib/cron.js";
 import { receiptsJob, weeklyNudgeJob } from "./lib/pushCron.js";
 import { notFound, errorHandler } from "./middleware/error.middleware.js";
@@ -35,7 +37,11 @@ app.use("/api/notifications", notificationRoutes);
 app.use(notFound);
 app.use(errorHandler);
 
-app.listen(PORT, () => {
+// Socket.io needs the raw http server, not just the Express app.
+const server = http.createServer(app);
+initSocket(server);
+
+server.listen(PORT, () => {
   console.log(`Server is running on port ${PORT}`);
   connectDB();
 });

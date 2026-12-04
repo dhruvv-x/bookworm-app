@@ -4,6 +4,7 @@ import Book from "../models/Book.js";
 import protectRoute from "../middleware/auth.middleware.js";
 import { makeTitleKey } from "../lib/normalizeTitle.js";
 import { notifyOtherReviewers } from "../lib/notifications.js";
+import { emitReviewEvent } from "../lib/socket.js";
 import { validate } from "../middleware/validate.middleware.js";
 import {
   createBookSchema,
@@ -28,6 +29,17 @@ const deleteCloudinaryImage = async (url) => {
     console.log("Error deleting image from cloudinary", error);
   }
 };
+
+// Review as the app expects it inside a book's review list (user populated).
+// Built from req.user, so no extra database query is needed.
+const withAuthor = (book, user) => ({
+  ...book.toObject(),
+  user: {
+    _id: user._id,
+    username: user.username,
+    profileImage: user.profileImage,
+  },
+});
 
 const escapeRegex = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const round1 = (n) => Math.round(n * 10) / 10;
@@ -73,6 +85,13 @@ router.post(
 
       // Fire-and-forget: do NOT await, so the user gets their response instantly
       notifyOtherReviewers(newBook, req.user);
+
+      emitReviewEvent({
+        action: "created",
+        titleKey,
+        review: withAuthor(newBook, req.user),
+        userId: req.user._id,
+      });
 
       res.status(201).json(newBook);
     } catch (error) {
@@ -281,6 +300,13 @@ router.put(
       // Delete the old cover only AFTER the save succeeded
       if (newImageUrl) await deleteCloudinaryImage(oldImage);
 
+      emitReviewEvent({
+        action: "updated",
+        titleKey: book.titleKey,
+        review: withAuthor(book, req.user),
+        userId: req.user._id,
+      });
+
       res.json(book);
     } catch (error) {
       // Save failed after upload: do not orphan the new image
@@ -309,6 +335,13 @@ router.delete(
 
       await deleteCloudinaryImage(book.image);
       await book.deleteOne();
+
+      emitReviewEvent({
+        action: "deleted",
+        titleKey: book.titleKey,
+        reviewId: book._id,
+        userId: req.user._id,
+      });
 
       res.json({ message: "Book deleted successfully" });
     } catch (error) {

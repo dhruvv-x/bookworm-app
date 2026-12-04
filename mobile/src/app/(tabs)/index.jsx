@@ -17,6 +17,7 @@ import { useAuthStore } from "../../store/authStore";
 import { useColors } from "../../store/themeStore";
 import { API_URL } from "../../constants/api";
 import { authFetch } from "../../lib/apiClient";
+import { onSocket } from "../../lib/socket";
 
 const LIMIT = 5;
 
@@ -114,6 +115,11 @@ export default function Home() {
 
   const reqId = useRef(0); // purani request ka jawab ignore karne ke liye
   const loadingMoreRef = useRef(false);
+  const listRef = useRef(null);
+  const atTop = useRef(true); // is the list scrolled to the top?
+  const fetchBooksRef = useRef(null);
+  const liveTimer = useRef(null);
+  const [hasNew, setHasNew] = useState(false); // "new activity" pill
 
   // Typing rukne ke 400ms baad hi search chalao
   useEffect(() => {
@@ -159,6 +165,7 @@ export default function Home() {
         });
         setPage(data.currentPage);
         setTotalPages(data.totalPages);
+        if (pageNum === 1) setHasNew(false);
       } catch (err) {
         if (myId !== reqId.current) return;
         console.log("fetchBooks error:", err);
@@ -181,6 +188,45 @@ export default function Home() {
       if (user) fetchBooks(1);
     }, [user, fetchBooks]),
   );
+
+  useEffect(() => {
+    fetchBooksRef.current = fetchBooks;
+  }, [fetchBooks]);
+
+  // Live feed: when someone else posts / edits / deletes a review.
+  // At the top of the list we refresh quietly; further down we only show a pill,
+  // because swapping the list under the user's thumb is worse than waiting.
+  useEffect(() => {
+    if (!user) return;
+    const myId = String(user.id);
+
+    const onActivity = () => {
+      if (atTop.current) {
+        clearTimeout(liveTimer.current); // bursts of events = one refresh
+        liveTimer.current = setTimeout(() => fetchBooksRef.current?.(1), 800);
+      } else {
+        setHasNew(true);
+      }
+    };
+
+    const offChanged = onSocket("feed:changed", (e) => {
+      if (e?.userId === myId) return; // my own action: focus refresh covers it
+      onActivity();
+    });
+    const offResync = onSocket("resync", onActivity); // missed events while offline
+
+    return () => {
+      offChanged();
+      offResync();
+      clearTimeout(liveTimer.current);
+    };
+  }, [user]);
+
+  const showNewActivity = () => {
+    listRef.current?.scrollToOffset({ offset: 0, animated: true });
+    fetchBooks(1);
+    setHasNew(false);
+  };
 
   const handleLoadMore = () => {
     if (books.length === 0 || loading || refreshing || loadingMoreRef.current)
@@ -238,6 +284,11 @@ export default function Home() {
         </View>
       ) : (
         <FlatList
+          ref={listRef}
+          onScroll={(e) => {
+            atTop.current = e.nativeEvent.contentOffset.y < 80;
+          }}
+          scrollEventThrottle={100}
           data={books}
           keyExtractor={(item) => item.titleKey}
           renderItem={({ item }) => (
@@ -295,6 +346,17 @@ export default function Home() {
           }
         />
       )}
+
+      {hasNew && (
+        <TouchableOpacity
+          style={styles.newPill}
+          activeOpacity={0.85}
+          onPress={showNewActivity}
+        >
+          <Ionicons name="arrow-up" size={16} color={COLORS.white} />
+          <Text style={styles.newPillText}>New activity - tap to refresh</Text>
+        </TouchableOpacity>
+      )}
     </View>
   );
 }
@@ -302,6 +364,20 @@ export default function Home() {
 const createStyles = (COLORS) =>
   StyleSheet.create({
     container: { flex: 1, backgroundColor: COLORS.background },
+    newPill: {
+      position: "absolute",
+      bottom: 20,
+      alignSelf: "center",
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 6,
+      backgroundColor: COLORS.primary,
+      paddingHorizontal: 16,
+      paddingVertical: 10,
+      borderRadius: 20,
+      elevation: 4,
+    },
+    newPillText: { color: COLORS.white, fontWeight: "600", fontSize: 14 },
     center: { flex: 1, justifyContent: "center", alignItems: "center" },
     header: { paddingHorizontal: 16, paddingTop: 8, paddingBottom: 8 },
     headerTitle: {
