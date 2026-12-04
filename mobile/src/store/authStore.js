@@ -1,8 +1,9 @@
 import { create } from "zustand";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { API_URL } from "../constants/api";
+import { unregisterPushAsync } from "../lib/pushNotifications";
 
-export const useAuthStore = create((set) => ({
+export const useAuthStore = create((set, get) => ({
   user: null,
   token: null,
   isLoading: false,
@@ -70,6 +71,13 @@ export const useAuthStore = create((set) => ({
 
   logout: async () => {
     try {
+      // Tell the server to stop sending this phone's alerts to this account.
+      // NOT awaited: on a sleeping Render server it can take a minute and
+      // logout must never hang. It reads the token we pass in, so clearing
+      // the store below does not affect it. It never throws.
+      const { token } = get();
+      if (token) unregisterPushAsync(token);
+
       await AsyncStorage.removeItem("token");
       await AsyncStorage.removeItem("user");
     } catch (error) {

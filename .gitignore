@@ -1,0 +1,14 @@
+node_modules/
+.env
+.env.*
+!.env.example
+*adminsdk*.json
+*service-account*.json
+*.pem
+*.p12
+*.jks
+*.keystore
+body.json
+login.json
+.DS_Store
+Thumbs.db

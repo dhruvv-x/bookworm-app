@@ -1,4 +1,4 @@
-import { useState, useMemo } from "react";
+import { useState, useMemo, useRef } from "react";
 import {
   View,
   Text,
@@ -37,6 +37,7 @@ export default function Create() {
   const { token } = useAuthStore();
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const scrollRef = useRef(null);
 
   // Galat image chun li to cross se hata do, phir dobara choose karo
   const removeImage = () => {
@@ -124,14 +125,16 @@ export default function Create() {
   return (
     <KeyboardAvoidingView
       style={{ flex: 1, backgroundColor: COLORS.background }}
-      behavior={Platform.OS === "ios" ? "padding" : undefined}
+      behavior="padding"
     >
       <ScrollView
+        ref={scrollRef}
         contentContainerStyle={[
           styles.container,
           { paddingTop: insets.top + 16 },
         ]}
         keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag"
       >
         <View style={styles.card}>
           <Text style={styles.heading}>Add Book Recommendation</Text>
@@ -223,6 +226,12 @@ export default function Create() {
             value={caption}
             onChangeText={setCaption}
             multiline
+            onFocus={() =>
+              setTimeout(
+                () => scrollRef.current?.scrollToEnd({ animated: true }),
+                250,
+              )
+            }
           />
 
           <TouchableOpacity

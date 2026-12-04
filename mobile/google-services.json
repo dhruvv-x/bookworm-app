@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "654918642222",
+    "project_id": "bookworm-ac13e",
+    "storage_bucket": "bookworm-ac13e.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:654918642222:android:b9b2f698f7172cbfa58dbf",
+        "android_client_info": {
+          "package_name": "com.dhruv.bookworm"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAbNh8WbLrMulhIKZkCxGBEHB2fFkKTNk0"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

@@ -1,10 +1,12 @@
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { View, ActivityIndicator, StyleSheet } from "react-native";
 import { Stack, useRouter, useSegments } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { SafeAreaProvider } from "react-native-safe-area-context";
+import * as Notifications from "expo-notifications";
 import { useAuthStore } from "../store/authStore";
 import { useThemeStore, useColors } from "../store/themeStore";
+import { registerForPushAsync } from "../lib/pushNotifications";
 
 export default function RootLayout() {
   const router = useRouter();
@@ -12,19 +14,21 @@ export default function RootLayout() {
   const { user, token, checkAuth, isCheckingAuth } = useAuthStore();
   const loadTheme = useThemeStore((s) => s.loadTheme);
   const COLORS = useColors();
+  const handledNotificationId = useRef(null);
 
-  // App start par token aur theme storage se load karo
+  const isSignedIn = !!(user && token);
+
+  // On app start, load token and theme from storage
   useEffect(() => {
     checkAuth();
     loadTheme();
   }, []);
 
-  // Auth state ke hisaab se redirect
+  // Redirect based on auth state
   useEffect(() => {
     if (isCheckingAuth) return;
 
     const inAuthGroup = segments[0] === "(auth)";
-    const isSignedIn = !!(user && token);
 
     if (!isSignedIn && !inAuthGroup) {
       router.replace("/(auth)/login");
@@ -32,6 +36,29 @@ export default function RootLayout() {
       router.replace("/(tabs)");
     }
   }, [user, token, segments, isCheckingAuth]);
+
+  // Once signed in: ask for notification permission + save the push token
+  useEffect(() => {
+    if (isSignedIn) registerForPushAsync(token);
+  }, [isSignedIn, token]);
+
+  // Tapping a notification (also works when the app was fully closed)
+  const lastResponse = Notifications.useLastNotificationResponse();
+  useEffect(() => {
+    if (!lastResponse || !isSignedIn) return;
+
+    const id = lastResponse.notification.request.identifier;
+    if (handledNotificationId.current === id) return; // don't navigate twice
+    handledNotificationId.current = id;
+
+    const data = lastResponse.notification.request.content.data;
+    if (data?.type === "new_review" && data.titleKey) {
+      router.push({
+        pathname: "/book/[titleKey]",
+        params: { titleKey: data.titleKey },
+      });
+    }
+  }, [lastResponse, isSignedIn]);
 
   return (
     <SafeAreaProvider>
