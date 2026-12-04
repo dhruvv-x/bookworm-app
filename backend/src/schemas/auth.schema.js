@@ -44,3 +44,21 @@ export const loginSchema = {
       .min(1, "Password is required"),
   }),
 };
+
+// Refresh tokens are 64 URL-safe characters; the bounds just stop junk early.
+const refreshToken = z
+  .string({ error: "Refresh token is required" })
+  .min(20, "Invalid refresh token")
+  .max(200, "Invalid refresh token");
+
+export const refreshSchema = {
+  body: z.object({ refreshToken }),
+};
+
+export const logoutSchema = {
+  body: z.object({
+    refreshToken,
+    // Lets the server also forget this phone's push token in the same call.
+    pushToken: z.string().trim().max(200).optional(),
+  }),
+};
