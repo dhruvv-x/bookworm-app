@@ -6,11 +6,12 @@ import authRoutes from "./routes/authRoutes.js";
 import bookRoutes from "./routes/bookRoutes.js";
 import { connectDB } from "./lib/db.js";
 import job from "./lib/cron.js";
+import { notFound, errorHandler } from "./middleware/error.middleware.js";
 
 const app = express();
 const PORT = process.env.PORT || 3000;
 
-// Sirf live server par chalao (jab API_URL set ho)
+// Only run on the live server (when API_URL is set)
 if (process.env.API_URL) job.start();
 
 app.use(express.json({ limit: "10mb" }));
@@ -22,6 +23,10 @@ app.get("/", (req, res) => {
 
 app.use("/api/auth", authRoutes);
 app.use("/api/books", bookRoutes);
+
+// Must stay AFTER all routes
+app.use(notFound);
+app.use(errorHandler);
 
 app.listen(PORT, () => {
   console.log(`Server is running on port ${PORT}`);
