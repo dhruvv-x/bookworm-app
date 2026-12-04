@@ -24,9 +24,24 @@ const userSchema = new mongoose.Schema(
       type: String,
       default: "",
     },
+    // One user can be logged in on several devices (max 5 kept, see notificationRoutes)
+    pushTokens: {
+      type: [
+        {
+          token: { type: String, required: true },
+          platform: { type: String, enum: ["ios", "android"] },
+          updatedAt: { type: Date, default: Date.now },
+          _id: false,
+        },
+      ],
+      default: [],
+    },
   },
   { timestamps: true },
 );
+
+// Find "who owns this token" and "who has any token" quickly
+userSchema.index({ "pushTokens.token": 1 });
 
 userSchema.pre("save", async function () {
   if (!this.isModified("password")) return;

@@ -3,6 +3,7 @@ import cloudinary from "../lib/cloudinary.js";
 import Book from "../models/Book.js";
 import protectRoute from "../middleware/auth.middleware.js";
 import { makeTitleKey } from "../lib/normalizeTitle.js";
+import { notifyOtherReviewers } from "../lib/notifications.js";
 import { validate } from "../middleware/validate.middleware.js";
 import {
   createBookSchema,
@@ -10,6 +11,7 @@ import {
   groupedBooksSchema,
   groupDetailSchema,
   deleteBookSchema,
+  updateBookSchema,
 } from "../schemas/book.schema.js";
 
 const router = express.Router();
@@ -68,6 +70,9 @@ router.post(
         }
         throw saveError;
       }
+
+      // Fire-and-forget: do NOT await, so the user gets their response instantly
+      notifyOtherReviewers(newBook, req.user);
 
       res.status(201).json(newBook);
     } catch (error) {
@@ -229,6 +234,61 @@ router.get("/user", protectRoute, async (req, res, next) => {
     next(error);
   }
 });
+
+// Edit your own review (caption, rating, optional new cover)
+router.put(
+  "/:id",
+  protectRoute,
+  validate(updateBookSchema),
+  async (req, res, next) => {
+    let newImageUrl = null;
+    try {
+      const book = await Book.findById(req.validated.params.id);
+      if (!book) {
+        return res.status(404).json({ message: "Book not found" });
+      }
+      if (book.user.toString() !== req.user._id.toString()) {
+        return res
+          .status(403)
+          .json({ message: "You can only edit your own reviews" });
+      }
+
+      const { caption, rating, image } = req.validated.body;
+      const newCaption = caption ?? book.caption;
+      const newRating = rating ?? book.rating;
+
+      if (image) {
+        const uploadResponse = await cloudinary.uploader.upload(image);
+        newImageUrl = uploadResponse.secure_url;
+      }
+
+      const changed =
+        newCaption !== book.caption ||
+        newRating !== book.rating ||
+        Boolean(newImageUrl);
+
+      // Nothing really changed: no "Edited" label, no write
+      if (!changed) return res.json(book);
+
+      const oldImage = book.image;
+      book.caption = newCaption;
+      book.rating = newRating;
+      if (newImageUrl) book.image = newImageUrl;
+      book.editedAt = new Date();
+
+      await book.save();
+
+      // Delete the old cover only AFTER the save succeeded
+      if (newImageUrl) await deleteCloudinaryImage(oldImage);
+
+      res.json(book);
+    } catch (error) {
+      // Save failed after upload: do not orphan the new image
+      if (newImageUrl) await deleteCloudinaryImage(newImageUrl);
+      next(error);
+    }
+  },
+);
 
 router.delete(
   "/:id",

@@ -4,15 +4,21 @@ import "dotenv/config";
 
 import authRoutes from "./routes/authRoutes.js";
 import bookRoutes from "./routes/bookRoutes.js";
+import notificationRoutes from "./routes/notificationRoutes.js";
 import { connectDB } from "./lib/db.js";
 import job from "./lib/cron.js";
+import { receiptsJob, weeklyNudgeJob } from "./lib/pushCron.js";
 import { notFound, errorHandler } from "./middleware/error.middleware.js";
 
 const app = express();
 const PORT = process.env.PORT || 3000;
 
 // Only run on the live server (when API_URL is set)
-if (process.env.API_URL) job.start();
+if (process.env.API_URL) {
+  job.start();
+  receiptsJob.start();
+  weeklyNudgeJob.start();
+}
 
 app.use(express.json({ limit: "10mb" }));
 app.use(cors());
@@ -23,6 +29,7 @@ app.get("/", (req, res) => {
 
 app.use("/api/auth", authRoutes);
 app.use("/api/books", bookRoutes);
+app.use("/api/notifications", notificationRoutes);
 
 // Must stay AFTER all routes
 app.use(notFound);

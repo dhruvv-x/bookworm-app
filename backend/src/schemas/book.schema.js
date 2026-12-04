@@ -52,3 +52,33 @@ export const groupDetailSchema = {
 export const deleteBookSchema = {
   params: z.object({ id: objectId }),
 };
+
+// PUT /api/books/:id  (all fields optional, but at least one must be sent)
+// title is NOT editable: it would change titleKey and break grouping/uniqueness.
+export const updateBookSchema = {
+  params: z.object({ id: objectId }),
+  body: z
+    .object({
+      caption: requiredString("Caption")
+        .max(1000, "Caption should be at most 1000 characters long")
+        .optional(),
+      rating: z
+        .number({ error: "Rating must be a number between 1 and 5" })
+        .int("Rating must be a whole number between 1 and 5")
+        .min(1, "Rating must be between 1 and 5")
+        .max(5, "Rating must be between 1 and 5")
+        .optional(),
+      image: z
+        .string({ error: "Cover image must be an image" })
+        .startsWith("data:image/", "Cover image must be an image")
+        .max(10_000_000, "Cover image is too large")
+        .optional(),
+    })
+    .refine(
+      (b) =>
+        b.caption !== undefined ||
+        b.rating !== undefined ||
+        b.image !== undefined,
+      { error: "Nothing to update" },
+    ),
+};
