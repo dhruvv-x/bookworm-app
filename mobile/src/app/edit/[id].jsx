@@ -20,6 +20,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useAuthStore } from "../../store/authStore";
 import { useColors } from "../../store/themeStore";
 import { API_URL } from "../../constants/api";
+import { authFetch } from "../../lib/apiClient";
 
 export default function EditReview() {
   const COLORS = useColors();
@@ -39,7 +40,7 @@ export default function EditReview() {
   const [loading, setLoading] = useState(false);
   const [picking, setPicking] = useState(false);
 
-  const { token, logout } = useAuthStore();
+  const { logout } = useAuthStore();
   const router = useRouter();
   const insets = useSafeAreaInsets();
 
@@ -95,12 +96,9 @@ export default function EditReview() {
       // Image sirf tab bhejo jab nayi chuni ho
       if (imageBase64) body.image = `data:${mimeType};base64,${imageBase64}`;
 
-      const response = await fetch(`${API_URL}/books/${id}`, {
+      const response = await authFetch(`${API_URL}/books/${id}`, {
         method: "PUT",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`,
-        },
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify(body),
       });
 

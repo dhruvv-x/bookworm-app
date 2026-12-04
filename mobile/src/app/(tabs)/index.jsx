@@ -16,6 +16,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useAuthStore } from "../../store/authStore";
 import { useColors } from "../../store/themeStore";
 import { API_URL } from "../../constants/api";
+import { authFetch } from "../../lib/apiClient";
 
 const LIMIT = 5;
 
@@ -96,7 +97,7 @@ export default function Home() {
   const COLORS = useColors();
   const styles = useMemo(() => createStyles(COLORS), [COLORS]);
 
-  const { token, logout } = useAuthStore();
+  const { user, logout } = useAuthStore();
   const insets = useSafeAreaInsets();
   const router = useRouter();
 
@@ -137,9 +138,7 @@ export default function Home() {
         let url = `${API_URL}/books/grouped?page=${pageNum}&limit=${LIMIT}`;
         if (query) url += `&search=${encodeURIComponent(query)}`;
 
-        const response = await fetch(url, {
-          headers: { Authorization: `Bearer ${token}` },
-        });
+        const response = await authFetch(url);
         const data = await response.json();
 
         if (myId !== reqId.current) return; // naya search aa chuka hai, ye jawab purana hai
@@ -173,14 +172,14 @@ export default function Home() {
         }
       }
     },
-    [token, query],
+    [query],
   );
 
   // Home par aate hi aur search badalte hi list fresh load ho
   useFocusEffect(
     useCallback(() => {
-      if (token) fetchBooks(1);
-    }, [token, fetchBooks]),
+      if (user) fetchBooks(1);
+    }, [user, fetchBooks]),
   );
 
   const handleLoadMore = () => {

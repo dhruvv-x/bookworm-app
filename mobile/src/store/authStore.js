@@ -1,11 +1,21 @@
 import { create } from "zustand";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { API_URL } from "../constants/api";
-import { unregisterPushAsync } from "../lib/pushNotifications";
+import {
+  saveSession,
+  loadSession,
+  clearSession,
+  hasSession,
+  getRefreshToken,
+  revokeServerSession,
+  setSessionExpiredHandler,
+} from "../lib/session";
+import { takeStoredPushToken } from "../lib/pushNotifications";
 
-export const useAuthStore = create((set, get) => ({
+// Tokens are NOT kept here on purpose (see lib/session.js).
+// `user` being set is what means "signed in" for the whole app.
+export const useAuthStore = create((set) => ({
   user: null,
-  token: null,
   isLoading: false,
   isCheckingAuth: true,
 
@@ -21,10 +31,13 @@ export const useAuthStore = create((set, get) => ({
       const data = await response.json();
       if (!response.ok) throw new Error(data.message || "Something went wrong");
 
+      await saveSession({
+        accessToken: data.accessToken,
+        refreshToken: data.refreshToken,
+      });
       await AsyncStorage.setItem("user", JSON.stringify(data.user));
-      await AsyncStorage.setItem("token", data.token);
 
-      set({ token: data.token, user: data.user, isLoading: false });
+      set({ user: data.user, isLoading: false });
       return { success: true };
     } catch (error) {
       set({ isLoading: false });
@@ -44,10 +57,13 @@ export const useAuthStore = create((set, get) => ({
       const data = await response.json();
       if (!response.ok) throw new Error(data.message || "Something went wrong");
 
+      await saveSession({
+        accessToken: data.accessToken,
+        refreshToken: data.refreshToken,
+      });
       await AsyncStorage.setItem("user", JSON.stringify(data.user));
-      await AsyncStorage.setItem("token", data.token);
 
-      set({ token: data.token, user: data.user, isLoading: false });
+      set({ user: data.user, isLoading: false });
       return { success: true };
     } catch (error) {
       set({ isLoading: false });
@@ -57,13 +73,26 @@ export const useAuthStore = create((set, get) => ({
 
   checkAuth: async () => {
     try {
-      const token = await AsyncStorage.getItem("token");
+      await loadSession();
+
       const userJson = await AsyncStorage.getItem("user");
       const user = userJson ? JSON.parse(userJson) : null;
 
-      set({ token, user });
+      // Signed in only if we have BOTH the profile and a refresh token.
+      // (Sessions from the old single-token version have no refresh token,
+      // so those users simply log in once more.)
+      if (user && hasSession()) {
+        set({ user });
+      } else {
+        if (user) await AsyncStorage.removeItem("user");
+        set({ user: null });
+      }
+
+      // Old version kept its token here, in plain text. Remove it.
+      await AsyncStorage.removeItem("token");
     } catch (error) {
       console.log("checkAuth error:", error);
+      set({ user: null });
     } finally {
       set({ isCheckingAuth: false });
     }
@@ -71,21 +100,33 @@ export const useAuthStore = create((set, get) => ({
 
   logout: async () => {
     try {
-      // Tell the server to stop sending this phone's alerts to this account.
-      // NOT awaited: on a sleeping Render server it can take a minute and
-      // logout must never hang. It reads the token we pass in, so clearing
-      // the store below does not affect it. It never throws.
-      const { token } = get();
-      if (token) unregisterPushAsync(token);
+      const refreshToken = getRefreshToken();
+      const pushToken = await takeStoredPushToken();
 
-      await AsyncStorage.removeItem("token");
+      // Server-side cleanup, NOT awaited (a sleeping Render server can take a
+      // minute). The refresh token is the proof, so it works even if the
+      // access token has already expired.
+      revokeServerSession(refreshToken, pushToken);
+
+      await clearSession();
       await AsyncStorage.removeItem("user");
     } catch (error) {
       console.log("logout error:", error);
     } finally {
-      set({ token: null, user: null });
+      set({ user: null });
     }
   },
 }));
+
+// When a silent refresh finds the session is over (refresh token expired,
+// revoked or reused), send the user back to the login screen.
+setSessionExpiredHandler(async () => {
+  try {
+    await AsyncStorage.removeItem("user");
+  } catch (error) {
+    console.log("session expired cleanup error:", error);
+  }
+  useAuthStore.setState({ user: null });
+});
 
 export default useAuthStore;

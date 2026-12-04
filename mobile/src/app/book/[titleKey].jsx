@@ -16,6 +16,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useAuthStore } from "../../store/authStore";
 import { useColors } from "../../store/themeStore";
 import { API_URL } from "../../constants/api";
+import { authFetch } from "../../lib/apiClient";
 
 // DiceBear svg React Native mein nahi dikhta, png bana do
 const getAvatarUrl = (url) =>
@@ -74,7 +75,7 @@ export default function BookDetail() {
   const { titleKey } = useLocalSearchParams();
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const { token, user, logout } = useAuthStore();
+  const { user, logout } = useAuthStore();
 
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -89,9 +90,8 @@ export default function BookDetail() {
         else setLoading(true);
         setError("");
 
-        const response = await fetch(
+        const response = await authFetch(
           `${API_URL}/books/group/${encodeURIComponent(String(titleKey))}`,
-          { headers: { Authorization: `Bearer ${token}` } },
         );
         const json = await response.json();
 
@@ -110,14 +110,14 @@ export default function BookDetail() {
         setRefreshing(false);
       }
     },
-    [token, titleKey],
+    [titleKey],
   );
 
   // Edit se wapas aate hi list fresh load ho
   useFocusEffect(
     useCallback(() => {
-      if (token) fetchDetail();
-    }, [fetchDetail, token]),
+      if (user) fetchDetail();
+    }, [fetchDetail, user]),
   );
 
   const openEdit = (item) =>
@@ -135,9 +135,8 @@ export default function BookDetail() {
   const deleteReview = async (id) => {
     try {
       setDeletingId(id);
-      const response = await fetch(`${API_URL}/books/${id}`, {
+      const response = await authFetch(`${API_URL}/books/${id}`, {
         method: "DELETE",
-        headers: { Authorization: `Bearer ${token}` },
       });
       const json = await response.json();
       if (response.status === 401) {

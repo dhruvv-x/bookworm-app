@@ -11,12 +11,12 @@ import { registerForPushAsync } from "../lib/pushNotifications";
 export default function RootLayout() {
   const router = useRouter();
   const segments = useSegments();
-  const { user, token, checkAuth, isCheckingAuth } = useAuthStore();
+  const { user, checkAuth, isCheckingAuth } = useAuthStore();
   const loadTheme = useThemeStore((s) => s.loadTheme);
   const COLORS = useColors();
   const handledNotificationId = useRef(null);
 
-  const isSignedIn = !!(user && token);
+  const isSignedIn = !!user;
 
   // On app start, load token and theme from storage
   useEffect(() => {
@@ -35,12 +35,12 @@ export default function RootLayout() {
     } else if (isSignedIn && inAuthGroup) {
       router.replace("/(tabs)");
     }
-  }, [user, token, segments, isCheckingAuth]);
+  }, [user, segments, isCheckingAuth]);
 
   // Once signed in: ask for notification permission + save the push token
   useEffect(() => {
-    if (isSignedIn) registerForPushAsync(token);
-  }, [isSignedIn, token]);
+    if (isSignedIn) registerForPushAsync();
+  }, [isSignedIn]);
 
   // Tapping a notification (also works when the app was fully closed)
   const lastResponse = Notifications.useLastNotificationResponse();

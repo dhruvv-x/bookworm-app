@@ -4,6 +4,7 @@ import Constants from "expo-constants";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { Platform } from "react-native";
 import { API_URL } from "../constants/api";
+import { authFetch } from "./apiClient";
 
 const PUSH_TOKEN_KEY = "pushToken";
 
@@ -19,7 +20,7 @@ Notifications.setNotificationHandler({
 
 // Ask permission, get the Expo push token, send it to our backend.
 // Safe to call on every login/app start: it never throws.
-export const registerForPushAsync = async (authToken) => {
+export const registerForPushAsync = async () => {
   try {
     // Simulators/emulators without Google Play can't receive push
     if (!Device.isDevice) return null;
@@ -50,12 +51,10 @@ export const registerForPushAsync = async (authToken) => {
       projectId,
     });
 
-    const response = await fetch(`${API_URL}/notifications/token`, {
+    // authFetch refreshes the login silently if the access token has expired
+    const response = await authFetch(`${API_URL}/notifications/token`, {
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${authToken}`,
-      },
+      headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ token: pushToken, platform: Platform.OS }),
     });
 
@@ -67,22 +66,15 @@ export const registerForPushAsync = async (authToken) => {
   }
 };
 
-// Call on logout (BEFORE the auth token is cleared)
-export const unregisterPushAsync = async (authToken) => {
+// Used by logout: returns this phone's saved push token and forgets it locally.
+// The server removes it from the account as part of POST /auth/logout.
+export const takeStoredPushToken = async () => {
   try {
     const pushToken = await AsyncStorage.getItem(PUSH_TOKEN_KEY);
-    if (!pushToken || !authToken) return;
-
-    await fetch(`${API_URL}/notifications/token`, {
-      method: "DELETE",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${authToken}`,
-      },
-      body: JSON.stringify({ token: pushToken }),
-    });
     await AsyncStorage.removeItem(PUSH_TOKEN_KEY);
+    return pushToken;
   } catch (error) {
-    console.log("unregisterPushAsync error:", error);
+    console.log("takeStoredPushToken error:", error);
+    return null;
   }
 };

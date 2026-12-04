@@ -17,6 +17,7 @@ import { useAuthStore } from "../../store/authStore";
 import { useThemeStore, useColors } from "../../store/themeStore";
 import { THEMES } from "../../constants/colors";
 import { API_URL } from "../../constants/api";
+import { authFetch } from "../../lib/apiClient";
 
 // DiceBear ka svg avatar React Native mein nahi dikhta, png bana do
 const getAvatarUrl = (url) =>
@@ -64,7 +65,7 @@ export default function Profile() {
   const COLORS = useColors();
   const styles = useMemo(() => createStyles(COLORS), [COLORS]);
 
-  const { user, token, logout } = useAuthStore();
+  const { user, logout } = useAuthStore();
   const { themeName, setTheme } = useThemeStore();
   const insets = useSafeAreaInsets();
   const router = useRouter();
@@ -75,50 +76,43 @@ export default function Profile() {
   const [deletingId, setDeletingId] = useState(null);
   const [error, setError] = useState("");
 
-  const fetchMyBooks = useCallback(
-    async (isRefresh = false) => {
-      try {
-        if (isRefresh) setRefreshing(true);
-        else setLoading(true);
-        setError("");
+  const fetchMyBooks = useCallback(async (isRefresh = false) => {
+    try {
+      if (isRefresh) setRefreshing(true);
+      else setLoading(true);
+      setError("");
 
-        const response = await fetch(`${API_URL}/books/user`, {
-          headers: { Authorization: `Bearer ${token}` },
-        });
-        const data = await response.json();
+      const response = await authFetch(`${API_URL}/books/user`);
+      const data = await response.json();
 
-        if (response.status === 401) {
-          logout();
-          return;
-        }
-        if (!response.ok)
-          throw new Error(data.message || "Books load nahi hui");
-
-        setBooks(data);
-      } catch (err) {
-        console.log("fetchMyBooks error:", err);
-        setError(err.message || "Network error");
-      } finally {
-        setLoading(false);
-        setRefreshing(false);
+      if (response.status === 401) {
+        logout();
+        return;
       }
-    },
-    [token],
-  );
+      if (!response.ok) throw new Error(data.message || "Books load nahi hui");
+
+      setBooks(data);
+    } catch (err) {
+      console.log("fetchMyBooks error:", err);
+      setError(err.message || "Network error");
+    } finally {
+      setLoading(false);
+      setRefreshing(false);
+    }
+  }, []);
 
   // Profile tab par aate hi list fresh load ho
   useFocusEffect(
     useCallback(() => {
-      if (token) fetchMyBooks();
-    }, [token, fetchMyBooks]),
+      if (user) fetchMyBooks();
+    }, [user, fetchMyBooks]),
   );
 
   const deleteBook = async (id) => {
     try {
       setDeletingId(id);
-      const response = await fetch(`${API_URL}/books/${id}`, {
+      const response = await authFetch(`${API_URL}/books/${id}`, {
         method: "DELETE",
-        headers: { Authorization: `Bearer ${token}` },
       });
       const data = await response.json();
       if (!response.ok) throw new Error(data.message || "Delete Failed");
