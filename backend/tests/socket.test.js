@@ -4,7 +4,13 @@ import http from "http";
 import jwt from "jsonwebtoken";
 import { io as connect } from "socket.io-client";
 import User from "../src/models/User.js";
-import { initSocket, emitReviewEvent } from "../src/lib/socket.js";
+import {
+  initSocket,
+  emitReviewEvent,
+  emitCounts,
+  emitCommentCreated,
+  emitCommentsDeleted,
+} from "../src/lib/socket.js";
 
 process.env.JWT_SECRET = "test-secret";
 
@@ -123,6 +129,44 @@ test("a socket cannot join more than 5 book rooms; junk payloads are ignored", a
   const rooms = [...io.sockets.sockets.get(a.id).rooms].filter((r) => r.startsWith("book:"));
   assert.equal(rooms.length, 5);
   assert.ok(!rooms.includes("book:b6"));
+});
+
+test("review rooms: only the open thread gets comment events; counts go to the book room", async () => {
+  const REVIEW = "64b7f0c2a1b2c3d4e5f60718";
+  const a = await connected(open({ token: token("u1") }));
+  const b = await connected(open({ token: token("u2") }));
+  a.emit("review:join", REVIEW);
+  a.emit("book:join", "dune");
+  await settle();
+
+  const gotA = once(a, "comment:new");
+  const gotB = once(b, "comment:new");
+  emitCommentCreated({ reviewId: REVIEW, comment: { _id: "c1" }, commentCount: 3 });
+  assert.deepEqual(await gotA, { reviewId: REVIEW, comment: { _id: "c1" }, commentCount: 3 });
+  assert.equal(await gotB, null);
+
+  const del = once(a, "comment:deleted");
+  emitCommentsDeleted({ reviewId: REVIEW, ids: ["c1", "c2"], commentCount: 1 });
+  assert.deepEqual((await del).ids, ["c1", "c2"]);
+
+  const counts = once(a, "review:counts");
+  emitCounts({ titleKey: "dune", reviewId: REVIEW, likeCount: 4, commentCount: 1 });
+  assert.deepEqual(await counts, { reviewId: REVIEW, likeCount: 4, commentCount: 1 });
+
+  a.emit("review:leave", REVIEW);
+  await settle();
+  const afterLeave = once(a, "comment:new");
+  emitCommentCreated({ reviewId: REVIEW, comment: { _id: "c9" }, commentCount: 9 });
+  assert.equal(await afterLeave, null);
+});
+
+test("review rooms: invalid ids ignored, max 3 threads at once", async () => {
+  const a = await connected(open({ token: token("u1") }));
+  for (const id of ["not-an-id", "1234", { x: 1 }, "z".repeat(24)]) a.emit("review:join", id);
+  for (const n of [1, 2, 3, 4]) a.emit("review:join", String(n).repeat(24));
+  await settle();
+  const rooms = [...io.sockets.sockets.get(a.id).rooms].filter((r) => r.startsWith("review:"));
+  assert.equal(rooms.length, 3);
 });
 
 test("emitReviewEvent swallows internal errors (HTTP request must not fail)", () => {

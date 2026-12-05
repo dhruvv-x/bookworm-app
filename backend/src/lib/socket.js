@@ -7,10 +7,13 @@ import { makeTitleKey } from "./normalizeTitle.js";
 // A socket that opens a book screen also joins "book:<titleKey>" (live reviews).
 const FEED_ROOM = "feed";
 const MAX_BOOK_ROOMS = 5; // stops one client from joining thousands of rooms
+const MAX_REVIEW_ROOMS = 3; // comment threads open at the same time
+const OBJECT_ID = /^[0-9a-fA-F]{24}$/;
 
 let io = null;
 
 const bookRoom = (titleKey) => `book:${makeTitleKey(titleKey)}`;
+const reviewRoom = (reviewId) => `review:${reviewId}`;
 
 // Runs once per (re)connect. Same JWT as the REST API, same pinned algorithm.
 // NOTE: an open socket is NOT re-checked when the access token expires (15m).
@@ -81,6 +84,21 @@ export const initSocket = (httpServer) => {
       if (typeof titleKey !== "string" || titleKey.length > 200) return;
       socket.leave(bookRoom(titleKey));
     });
+
+    // Live comment thread of ONE review (only while the comments screen is open)
+    socket.on("review:join", (reviewId) => {
+      if (typeof reviewId !== "string" || !OBJECT_ID.test(reviewId)) return;
+      const room = reviewRoom(reviewId);
+
+      const joined = [...socket.rooms].filter((r) => r.startsWith("review:"));
+      if (joined.length >= MAX_REVIEW_ROOMS && !socket.rooms.has(room)) return;
+      socket.join(room);
+    });
+
+    socket.on("review:leave", (reviewId) => {
+      if (typeof reviewId !== "string" || !OBJECT_ID.test(reviewId)) return;
+      socket.leave(reviewRoom(reviewId));
+    });
   });
 
   return io;
@@ -111,5 +129,34 @@ export const emitReviewEvent = ({ action, titleKey, review, reviewId, userId }) 
     server
       .to(FEED_ROOM)
       .emit("feed:changed", { action, titleKey, userId: String(userId) });
+  });
+};
+
+// Like / comment counters of a review: sent to everyone looking at that book
+export const emitCounts = ({ titleKey, reviewId, likeCount, commentCount }) => {
+  safeEmit((server) => {
+    server.to(`book:${titleKey}`).emit("review:counts", {
+      reviewId: String(reviewId),
+      likeCount,
+      commentCount,
+    });
+  });
+};
+
+// A new comment/reply: sent to everyone who has that review's thread open
+export const emitCommentCreated = ({ reviewId, comment, commentCount }) => {
+  safeEmit((server) => {
+    server
+      .to(reviewRoom(reviewId))
+      .emit("comment:new", { reviewId: String(reviewId), comment, commentCount });
+  });
+};
+
+// ids[0] is the deleted comment, the rest are its replies (deleted with it)
+export const emitCommentsDeleted = ({ reviewId, ids, commentCount }) => {
+  safeEmit((server) => {
+    server
+      .to(reviewRoom(reviewId))
+      .emit("comment:deleted", { reviewId: String(reviewId), ids, commentCount });
   });
 };

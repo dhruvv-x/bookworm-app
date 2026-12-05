@@ -59,7 +59,15 @@ export default function RootLayout() {
     handledNotificationId.current = id;
 
     const data = lastResponse.notification.request.content.data;
-    if (data?.type === "new_review" && data.titleKey) {
+    if (data?.type === "comment" && data.reviewId) {
+      router.push({
+        pathname: "/comments/[reviewId]",
+        params: { reviewId: data.reviewId },
+      });
+    } else if (
+      (data?.type === "new_review" || data?.type === "like") &&
+      data.titleKey
+    ) {
       router.push({
         pathname: "/book/[titleKey]",
         params: { titleKey: data.titleKey },

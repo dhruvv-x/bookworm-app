@@ -5,6 +5,7 @@ import "dotenv/config";
 
 import authRoutes from "./routes/authRoutes.js";
 import bookRoutes from "./routes/bookRoutes.js";
+import engagementRoutes from "./routes/engagementRoutes.js";
 import notificationRoutes from "./routes/notificationRoutes.js";
 import { connectDB } from "./lib/db.js";
 import { initSocket } from "./lib/socket.js";
@@ -31,6 +32,7 @@ app.get("/", (req, res) => {
 
 app.use("/api/auth", authRoutes);
 app.use("/api/books", bookRoutes);
+app.use("/api/books", engagementRoutes); // likes + comments
 app.use("/api/notifications", notificationRoutes);
 
 // Must stay AFTER all routes

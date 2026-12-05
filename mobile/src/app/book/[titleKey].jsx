@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useMemo } from "react";
+import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import {
   View,
   Text,
@@ -167,7 +167,11 @@ export default function BookDetail() {
         prev
           ? rebuild(
               prev,
-              prev.reviews.map((r) => (r._id === review._id ? review : r)),
+              prev.reviews.map((r) =>
+                r._id === review._id
+                  ? { ...review, likedByMe: r.likedByMe }
+                  : r,
+              ),
               myId,
             )
           : prev,
@@ -181,12 +185,28 @@ export default function BookDetail() {
         return rebuild(prev, reviews, myId);
       }),
     );
+    // Like / comment counters changed (never touches my own likedByMe)
+    const offCounts = onSocket("review:counts", (e) =>
+      setData((prev) =>
+        prev
+          ? {
+              ...prev,
+              reviews: prev.reviews.map((r) =>
+                r._id === e.reviewId
+                  ? { ...r, likeCount: e.likeCount, commentCount: e.commentCount }
+                  : r,
+              ),
+            }
+          : prev,
+      ),
+    );
     const offResync = onSocket("resync", () => fetchDetail(true)); // missed events
 
     return () => {
       offNew();
       offUpdated();
       offDeleted();
+      offCounts();
       offResync();
     };
   }, [user, fetchDetail]);
@@ -250,6 +270,57 @@ export default function BookDetail() {
     );
   };
 
+  const likingRef = useRef(new Set()); // reviews with a like request in flight
+
+  // Optimistic: the heart changes at once, the server answer corrects it.
+  // PUT/DELETE are safe to repeat, so a retry can never double-count.
+  const toggleLike = async (item) => {
+    if (likingRef.current.has(item._id)) return; // ignore taps while in flight
+    likingRef.current.add(item._id);
+
+    const willLike = !item.likedByMe;
+    const patchReview = (changes) =>
+      setData((prev) =>
+        prev
+          ? {
+              ...prev,
+              reviews: prev.reviews.map((r) =>
+                r._id === item._id ? { ...r, ...changes } : r,
+              ),
+            }
+          : prev,
+      );
+
+    patchReview({
+      likedByMe: willLike,
+      likeCount: Math.max(0, (item.likeCount || 0) + (willLike ? 1 : -1)),
+    });
+
+    try {
+      const response = await authFetch(`${API_URL}/books/${item._id}/like`, {
+        method: willLike ? "PUT" : "DELETE",
+      });
+      const body = await response.json();
+      if (!response.ok) throw new Error(body.message || "Could not update like");
+      patchReview({ likedByMe: body.liked, likeCount: body.likeCount });
+    } catch (error) {
+      // roll back to what it was before the tap
+      patchReview({
+        likedByMe: item.likedByMe,
+        likeCount: item.likeCount || 0,
+      });
+      Alert.alert("Error", error.message);
+    } finally {
+      likingRef.current.delete(item._id);
+    }
+  };
+
+  const openComments = (reviewId) =>
+    router.push({
+      pathname: "/comments/[reviewId]",
+      params: { reviewId },
+    });
+
   const renderReview = ({ item }) => {
     const isMine =
       user && item.user && String(item.user._id) === String(user.id);
@@ -306,6 +377,32 @@ export default function BookDetail() {
           )}
         </View>
         <Text style={styles.caption}>{item.caption}</Text>
+        <View style={styles.engageRow}>
+          <TouchableOpacity
+            style={styles.engageBtn}
+            onPress={() => toggleLike(item)}
+            hitSlop={8}
+          >
+            <Ionicons
+              name={item.likedByMe ? "heart" : "heart-outline"}
+              size={22}
+              color={item.likedByMe ? "#e53935" : COLORS.textSecondary}
+            />
+            <Text style={styles.engageText}>{item.likeCount || 0}</Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={styles.engageBtn}
+            onPress={() => openComments(item._id)}
+            hitSlop={8}
+          >
+            <Ionicons
+              name="chatbubble-outline"
+              size={20}
+              color={COLORS.textSecondary}
+            />
+            <Text style={styles.engageText}>{item.commentCount || 0}</Text>
+          </TouchableOpacity>
+        </View>
       </View>
     );
   };
@@ -457,6 +554,18 @@ const createStyles = (COLORS) =>
       color: COLORS.textDark,
       marginTop: 10,
       lineHeight: 20,
+    },
+    engageRow: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 20,
+      marginTop: 12,
+    },
+    engageBtn: { flexDirection: "row", alignItems: "center", gap: 6 },
+    engageText: {
+      color: COLORS.textSecondary,
+      fontSize: 14,
+      fontWeight: "600",
     },
     badge: {
       backgroundColor: COLORS.primary,

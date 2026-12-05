@@ -1,6 +1,8 @@
 import express from "express";
 import cloudinary from "../lib/cloudinary.js";
 import Book from "../models/Book.js";
+import Like from "../models/Like.js";
+import Comment from "../models/Comment.js";
 import protectRoute from "../middleware/auth.middleware.js";
 import { makeTitleKey } from "../lib/normalizeTitle.js";
 import { notifyOtherReviewers } from "../lib/notifications.js";
@@ -225,6 +227,16 @@ router.get(
       const avg =
         reviews.reduce((sum, r) => sum + r.rating, 0) / reviews.length;
 
+      // Which of these reviews did I like? One query for the whole screen.
+      const likedIds = new Set(
+        (
+          await Like.distinct("review", {
+            user: req.user._id,
+            review: { $in: reviews.map((r) => r._id) },
+          })
+        ).map(String),
+      );
+
       res.json({
         titleKey,
         title: reviews[reviews.length - 1].title,
@@ -234,7 +246,10 @@ router.get(
         reviewedByMe: reviews.some(
           (r) => r.user && r.user._id.toString() === req.user._id.toString(),
         ),
-        reviews,
+        reviews: reviews.map((r) => ({
+          ...r.toObject(),
+          likedByMe: likedIds.has(String(r._id)),
+        })),
       });
     } catch (error) {
       next(error);
@@ -335,6 +350,16 @@ router.delete(
 
       await deleteCloudinaryImage(book.image);
       await book.deleteOne();
+
+      // Likes and comments of a deleted review must not stay behind
+      try {
+        await Promise.all([
+          Like.deleteMany({ review: book._id }),
+          Comment.deleteMany({ review: book._id }),
+        ]);
+      } catch (error) {
+        console.error("cleanup of likes/comments failed:", error.message);
+      }
 
       emitReviewEvent({
         action: "deleted",

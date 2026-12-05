@@ -36,6 +36,10 @@ const bookSchema = new mongoose.Schema(
       ref: "User",
       required: true,
     },
+    // Counters live on the review, so showing them never needs a COUNT query.
+    // They are changed with atomic $inc together with the Like/Comment write.
+    likeCount: { type: Number, default: 0, min: 0 },
+    commentCount: { type: Number, default: 0, min: 0 },
   },
   { timestamps: true },
 );

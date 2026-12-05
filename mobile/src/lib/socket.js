@@ -11,6 +11,7 @@ let hasConnectedBefore = false;
 let retryTimer = null;
 
 const joinedBooks = new Set(); // book rooms to re-join after every reconnect
+const joinedReviews = new Set(); // comment threads to re-join after every reconnect
 const resyncListeners = new Set();
 
 const scheduleRetry = (ms = 5000) => {
@@ -36,6 +37,7 @@ const getSocket = () => {
   socket.on("connect", () => {
     // Server forgets rooms when a connection drops: join them again.
     joinedBooks.forEach((key) => socket.emit("book:join", key));
+    joinedReviews.forEach((id) => socket.emit("review:join", id));
 
     // We may have missed events while offline: tell screens to re-fetch.
     if (hasConnectedBefore) resyncListeners.forEach((fn) => fn());
@@ -85,6 +87,7 @@ export const connectSocket = () => {
 export const disconnectSocket = () => {
   signedIn = false;
   joinedBooks.clear();
+  joinedReviews.clear();
   hasConnectedBefore = false;
   sync();
 };
@@ -112,4 +115,15 @@ export const joinBook = (titleKey) => {
 export const leaveBook = (titleKey) => {
   joinedBooks.delete(titleKey);
   if (socket?.connected) socket.emit("book:leave", titleKey);
+};
+
+// Live comment thread of one review (comments screen)
+export const joinReview = (reviewId) => {
+  joinedReviews.add(reviewId);
+  if (socket?.connected) socket.emit("review:join", reviewId);
+};
+
+export const leaveReview = (reviewId) => {
+  joinedReviews.delete(reviewId);
+  if (socket?.connected) socket.emit("review:leave", reviewId);
 };
