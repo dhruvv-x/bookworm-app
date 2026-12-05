@@ -10,6 +10,7 @@ import {
   emitCounts,
   emitCommentCreated,
   emitCommentsDeleted,
+  emitUnread,
 } from "../src/lib/socket.js";
 
 process.env.JWT_SECRET = "test-secret";
@@ -169,6 +170,33 @@ test("review rooms: invalid ids ignored, max 3 threads at once", async () => {
   assert.equal(rooms.length, 3);
 });
 
+test("bell badge: only the person it is for gets notification:new", async () => {
+  const mine = await connected(open({ token: token("u1") }));
+  const other = await connected(open({ token: token("u2") }));
+  await settle();
+
+  const gotMine = once(mine, "notification:new");
+  const gotOther = once(other, "notification:new");
+  emitUnread("u1", 4);
+
+  assert.deepEqual(await gotMine, { unreadCount: 4 });
+  assert.equal(await gotOther, null);
+});
+
+test("bell badge: every phone of the same person is updated", async () => {
+  const phoneA = await connected(open({ token: token("u2") }));
+  const phoneB = await connected(open({ token: token("u2") }));
+  await settle();
+
+  const a = once(phoneA, "notification:new");
+  const b = once(phoneB, "notification:new");
+  emitUnread("u2", 0);
+
+  assert.deepEqual(await a, { unreadCount: 0 });
+  assert.deepEqual(await b, { unreadCount: 0 });
+});
+
+// Keep this one LAST: it breaks io.to on purpose and never restores it.
 test("emitReviewEvent swallows internal errors (HTTP request must not fail)", () => {
   io.to = () => {
     throw new Error("boom");

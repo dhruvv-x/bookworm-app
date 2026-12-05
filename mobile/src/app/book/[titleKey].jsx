@@ -13,17 +13,12 @@ import {
 import { useLocalSearchParams, useRouter, useFocusEffect } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import Avatar from "../../components/Avatar";
 import { useAuthStore } from "../../store/authStore";
 import { useColors } from "../../store/themeStore";
 import { API_URL } from "../../constants/api";
 import { authFetch } from "../../lib/apiClient";
 import { joinBook, leaveBook, onSocket } from "../../lib/socket";
-
-// DiceBear svg React Native mein nahi dikhta, png bana do
-const getAvatarUrl = (url) =>
-  url
-    ? url.replace("/svg?", "/png?")
-    : "https://api.dicebear.com/7.x/avataaars/png?seed=bookworm";
 
 const MONTHS = [
   "Jan",
@@ -94,7 +89,8 @@ export default function BookDetail() {
   const COLORS = useColors();
   const styles = useMemo(() => createStyles(COLORS), [COLORS]);
 
-  const { titleKey } = useLocalSearchParams();
+  // reviewId is set when opened from a notification (someone liked that review)
+  const { titleKey, reviewId } = useLocalSearchParams();
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { user, logout } = useAuthStore();
@@ -104,6 +100,9 @@ export default function BookDetail() {
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState("");
   const [deletingId, setDeletingId] = useState(null);
+  const [highlightId, setHighlightId] = useState(null);
+  const listRef = useRef(null);
+  const scrolledFor = useRef(null);
 
   const fetchDetail = useCallback(
     async (isRefresh = false) => {
@@ -210,6 +209,21 @@ export default function BookDetail() {
       offResync();
     };
   }, [user, fetchDetail]);
+
+  // Opened from a notification: scroll to that review and outline it for a moment
+  useEffect(() => {
+    const wanted = reviewId ? String(reviewId) : null;
+    if (!wanted || !data || scrolledFor.current === wanted) return;
+    const index = data.reviews.findIndex((r) => r._id === wanted);
+    if (index < 0) return;
+
+    scrolledFor.current = wanted;
+    setHighlightId(wanted);
+    setTimeout(() => {
+      listRef.current?.scrollToIndex({ index, viewPosition: 0.2, animated: true });
+    }, 350);
+    setTimeout(() => setHighlightId(null), 4500);
+  }, [data, reviewId]);
 
   // The last review of this book was deleted by someone else: nothing left to show
   useEffect(() => {
@@ -325,12 +339,14 @@ export default function BookDetail() {
     const isMine =
       user && item.user && String(item.user._id) === String(user.id);
     return (
-      <View style={styles.reviewCard}>
+      <View
+        style={[
+          styles.reviewCard,
+          highlightId === item._id && styles.reviewHighlight,
+        ]}
+      >
         <View style={styles.reviewHeader}>
-          <Image
-            source={{ uri: getAvatarUrl(item.user?.profileImage) }}
-            style={styles.avatar}
-          />
+          <Avatar uri={item.user?.profileImage} size={40} />
           <View style={{ flex: 1 }}>
             <View style={styles.nameRow}>
               <Text style={styles.username} numberOfLines={1}>
@@ -461,6 +477,13 @@ export default function BookDetail() {
         </View>
       ) : (
         <FlatList
+          ref={listRef}
+          onScrollToIndexFailed={(info) =>
+            listRef.current?.scrollToOffset({
+              offset: info.averageItemLength * info.index,
+              animated: true,
+            })
+          }
           data={data?.reviews || []}
           keyExtractor={(item) => item._id}
           renderItem={renderReview}
@@ -533,13 +556,8 @@ const createStyles = (COLORS) =>
       borderWidth: 1,
       borderColor: COLORS.border,
     },
+    reviewHighlight: { borderColor: COLORS.primary, borderWidth: 2 },
     reviewHeader: { flexDirection: "row", alignItems: "center", gap: 10 },
-    avatar: {
-      width: 40,
-      height: 40,
-      borderRadius: 20,
-      backgroundColor: COLORS.border,
-    },
     nameRow: { flexDirection: "row", alignItems: "center", gap: 6 },
     username: {
       fontSize: 15,

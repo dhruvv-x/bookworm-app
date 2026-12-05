@@ -18,6 +18,7 @@ import { useColors } from "../../store/themeStore";
 import { API_URL } from "../../constants/api";
 import { authFetch } from "../../lib/apiClient";
 import { onSocket } from "../../lib/socket";
+import { useNotificationStore } from "../../store/notificationStore";
 
 const LIMIT = 5;
 
@@ -120,6 +121,7 @@ export default function Home() {
   const fetchBooksRef = useRef(null);
   const liveTimer = useRef(null);
   const [hasNew, setHasNew] = useState(false); // "new activity" pill
+  const unreadCount = useNotificationStore((s) => s.unreadCount);
 
   // Typing rukne ke 400ms baad hi search chalao
   useEffect(() => {
@@ -242,7 +244,35 @@ export default function Home() {
     <View style={[styles.container, { paddingTop: insets.top }]}>
       {/* Fixed header + search */}
       <View style={styles.header}>
-        <Text style={styles.headerTitle}>BookWorm</Text>
+        <View style={styles.topRow}>
+          <View style={styles.topSide} />
+          <Text style={styles.headerTitle}>BookWorm</Text>
+          <View style={[styles.topSide, styles.topSideRight]}>
+            <TouchableOpacity
+              onPress={() => router.push("/notifications")}
+              hitSlop={10}
+              accessibilityRole="button"
+              accessibilityLabel={
+                unreadCount > 0
+                  ? `Notifications, ${unreadCount} new`
+                  : "Notifications"
+              }
+            >
+              <Ionicons
+                name={unreadCount > 0 ? "notifications" : "notifications-outline"}
+                size={26}
+                color={COLORS.textPrimary}
+              />
+              {unreadCount > 0 && (
+                <View style={styles.bellBadge}>
+                  <Text style={styles.bellBadgeText}>
+                    {unreadCount > 99 ? "99+" : unreadCount}
+                  </Text>
+                </View>
+              )}
+            </TouchableOpacity>
+          </View>
+        </View>
         <Text style={styles.headerSub}>
           Discover great reads from the community
         </Text>
@@ -380,12 +410,31 @@ const createStyles = (COLORS) =>
     newPillText: { color: COLORS.white, fontWeight: "600", fontSize: 14 },
     center: { flex: 1, justifyContent: "center", alignItems: "center" },
     header: { paddingHorizontal: 16, paddingTop: 8, paddingBottom: 8 },
+    topRow: { flexDirection: "row", alignItems: "center" },
+    topSide: { width: 44 },
+    topSideRight: { alignItems: "flex-end" },
     headerTitle: {
+      flex: 1,
       fontSize: 28,
       fontWeight: "700",
       color: COLORS.primary,
       textAlign: "center",
     },
+    bellBadge: {
+      position: "absolute",
+      top: -5,
+      right: -7,
+      minWidth: 20,
+      height: 20,
+      paddingHorizontal: 4,
+      borderRadius: 10,
+      backgroundColor: "#e53935",
+      borderWidth: 2,
+      borderColor: COLORS.background,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    bellBadgeText: { color: "#fff", fontSize: 10, fontWeight: "800" },
     headerSub: {
       fontSize: 14,
       color: COLORS.textSecondary,

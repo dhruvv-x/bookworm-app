@@ -77,7 +77,7 @@ export default function Signup() {
             />
           </View>
           <Text style={styles.hint}>
-            Letters, numbers, . and _ . Unique, and you can change it only 2 times every 14 days.
+            3 to 30 characters: letters, numbers, dots and underscores. You can change it later.
           </Text>
 
           <Text style={styles.label}>Email</Text>

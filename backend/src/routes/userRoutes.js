@@ -6,7 +6,15 @@ import {
   checkUsernameSchema,
   changeUsernameSchema,
   searchUsersSchema,
+  setAvatarSchema,
 } from "../schemas/user.schema.js";
+import cloudinary from "../lib/cloudinary.js";
+import {
+  avatarUrl,
+  defaultAvatar,
+  destroyAvatar,
+  isCloudinaryUrl,
+} from "../lib/avatars.js";
 import { publicUser } from "../lib/publicUser.js";
 import {
   CHANGE_LIMIT,
@@ -32,8 +40,8 @@ const changeInfo = (user) => {
 };
 
 const limitMessage = (nextChangeAt) =>
-  `You can change your username only ${CHANGE_LIMIT} times every ${CHANGE_WINDOW_DAYS} days. ` +
-  `You can change it again on ${nextChangeAt.toDateString()}.`;
+  `You’ve already changed your username ${CHANGE_LIMIT} times in the last ${CHANGE_WINDOW_DAYS} days. ` +
+  `You can change it again on ${nextChangeAt.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}.`;
 
 // The signed-in user, fresh from the server (the app's saved copy can be old)
 router.get("/me", protectRoute, (req, res) => {
@@ -160,6 +168,73 @@ router.patch(
     }
   },
 );
+
+// ---------- profile picture ----------
+
+// Pick a ready-made avatar ({ style, seed }) or upload your own photo ({ image }).
+router.put(
+  "/me/avatar",
+  protectRoute,
+  validate(setAvatarSchema),
+  async (req, res, next) => {
+    let uploadedUrl = null;
+    try {
+      const { style, seed, image } = req.validated.body;
+      const previous = req.user.profileImage;
+
+      let next_url;
+      if (image) {
+        // Square, face-centred, small: every avatar in the app is a tiny circle
+        const upload = await cloudinary.uploader.upload(image, {
+          folder: "bookworm/avatars",
+          transformation: [
+            { width: 400, height: 400, crop: "fill", gravity: "face" },
+            { quality: "auto" },
+          ],
+        });
+        uploadedUrl = upload.secure_url;
+        next_url = uploadedUrl;
+      } else {
+        next_url = avatarUrl(style, seed);
+      }
+
+      const updated = await User.findByIdAndUpdate(
+        req.user._id,
+        { $set: { profileImage: next_url } },
+        { new: true },
+      ).select("-password");
+
+      // Delete the old uploaded photo only AFTER the new one is saved
+      if (isCloudinaryUrl(previous) && previous !== next_url) {
+        destroyAvatar(previous);
+      }
+
+      res.json({ user: publicUser(updated) });
+    } catch (error) {
+      // Saving failed after the upload: do not leave an orphan photo behind
+      if (uploadedUrl) await destroyAvatar(uploadedUrl);
+      next(error);
+    }
+  },
+);
+
+// Back to the default avatar
+router.delete("/me/avatar", protectRoute, async (req, res, next) => {
+  try {
+    const previous = req.user.profileImage;
+    const updated = await User.findByIdAndUpdate(
+      req.user._id,
+      { $set: { profileImage: defaultAvatar(req.user.username) } },
+      { new: true },
+    ).select("-password");
+
+    if (isCloudinaryUrl(previous)) destroyAvatar(previous);
+
+    res.json({ user: publicUser(updated) });
+  } catch (error) {
+    next(error);
+  }
+});
 
 // The "how usernames work" card was shown: do not show it again
 router.post("/me/username-info-seen", protectRoute, async (req, res, next) => {

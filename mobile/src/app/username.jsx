@@ -96,7 +96,7 @@ export default function ChangeUsername() {
         throw new Error(data.message || "Could not change username");
       }
       await updateUser(data.user);
-      Alert.alert("Done", `You are now @${data.user.username}`, [
+      Alert.alert("All set", `You’re now @${data.user.username}.`, [
         { text: "OK", onPress: () => router.back() },
       ]);
     } catch (e) {
@@ -108,14 +108,18 @@ export default function ChangeUsername() {
 
   const confirmSave = () => {
     const left = info ? info.changesLeft - 1 : null;
-    Alert.alert(
-      `Change to @${value}?`,
+    const remaining =
       left === null
-        ? "This uses one of your username changes."
-        : `This uses one of your username changes. You will have ${left} left for the next 14 days.`,
+        ? "This will use one of your username changes."
+        : left === 0
+          ? "This is your last change for the next 14 days."
+          : `You’ll still have ${left} change left for the next 14 days.`;
+    Alert.alert(
+      `Switch to @${value}?`,
+      `@${user?.username} will be free for someone else to take. ${remaining}`,
       [
         { text: "Cancel", style: "cancel" },
-        { text: "Change", onPress: doSave },
+        { text: "Confirm", onPress: doSave },
       ],
     );
   };
@@ -136,7 +140,7 @@ export default function ChangeUsername() {
       </View>
 
       <View style={styles.body}>
-        <Text style={styles.label}>Choose your username</Text>
+        <Text style={styles.label}>Username</Text>
         <View style={styles.inputRow}>
           <Text style={styles.at}>@</Text>
           <TextInput
@@ -160,14 +164,17 @@ export default function ChangeUsername() {
           <Ionicons name="information-circle-outline" size={20} color={COLORS.primary} />
           <View style={{ flex: 1 }}>
             <Text style={styles.infoText}>
-              You can change your username only 2 times every 14 days. People tag you with it
-              (@{user?.username}), so pick one you will keep.
+              People tag you as @{user?.username}. If you change it, tags on your older
+              comments update on their own, but anyone who wants to mention you will need
+              the new name.
             </Text>
             {info && (
               <Text style={[styles.infoText, styles.infoStrong]}>
                 {blocked
-                  ? `No changes left. You can change it again on ${formatDate(info.nextChangeAt)}.`
-                  : `Changes left: ${info.changesLeft} of ${info.limit}`}
+                  ? `You’ve used all ${info.limit} changes. You can edit it again on ${formatDate(info.nextChangeAt)}.`
+                  : info.changesLeft === info.limit
+                    ? `You can change it ${info.limit} times every ${info.windowDays} days.`
+                    : `You have ${info.changesLeft} change left for now.`}
               </Text>
             )}
           </View>

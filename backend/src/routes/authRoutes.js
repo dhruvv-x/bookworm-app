@@ -1,6 +1,7 @@
 import express from "express";
 import User from "../models/User.js";
 import { publicUser } from "../lib/publicUser.js";
+import { defaultAvatar } from "../lib/avatars.js";
 import { validate } from "../middleware/validate.middleware.js";
 import {
   registerSchema,
@@ -37,7 +38,7 @@ router.post("/register", validate(registerSchema), async (req, res, next) => {
       return res.status(409).json({ message: "Username already exists" });
     }
 
-    const profileImage = `https://api.dicebear.com/7.x/avataaars/svg?seed=${encodeURIComponent(username)}`;
+    const profileImage = defaultAvatar(username);
 
     const user = new User({ email, username, password, profileImage });
     await user.save();

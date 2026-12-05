@@ -8,6 +8,7 @@ import {
   listCommentsSchema,
   createCommentSchema,
   deleteCommentSchema,
+  focusCommentSchema,
 } from "../schemas/engagement.schema.js";
 import {
   EngagementError,
@@ -22,6 +23,11 @@ import {
   emitCommentsDeleted,
 } from "../lib/socket.js";
 import { notifyLike, notifyComment } from "../lib/notifications.js";
+import {
+  syncLikeActivity,
+  recordCommentActivity,
+  removeCommentActivity,
+} from "../lib/activity.js";
 
 // Mounted at /api/books, next to bookRoutes
 const router = express.Router();
@@ -68,6 +74,7 @@ router.put("/:id/like", protectRoute, validate(likeSchema), async (req, res, nex
     if (created) {
       emitCounts({ titleKey: review.titleKey, reviewId: review._id, likeCount, commentCount });
       notifyLike({ review, actor: req.user });
+      syncLikeActivity({ review, liked: true });
     }
     res.json({ liked: true, likeCount });
   } catch (error) {
@@ -84,6 +91,7 @@ router.delete("/:id/like", protectRoute, validate(likeSchema), async (req, res, 
 
     if (removed) {
       emitCounts({ titleKey: review.titleKey, reviewId: review._id, likeCount, commentCount });
+      syncLikeActivity({ review, liked: false });
     }
     res.json({ liked: false, likeCount });
   } catch (error) {
@@ -135,6 +143,51 @@ router.get(
   },
 );
 
+// Open ONE comment from a notification: the comment itself plus every comment
+// above it (root first), so the app can show the whole path even when none of
+// those pages were loaded yet.
+router.get(
+  "/:id/comments/:commentId/focus",
+  protectRoute,
+  validate(focusCommentSchema),
+  async (req, res, next) => {
+    try {
+      const { id, commentId } = req.validated.params;
+
+      const review = await Book.findById(id).select("user");
+      if (!review) return res.status(404).json({ message: "Review not found" });
+
+      const target = await Comment.findOne({ _id: commentId, review: id });
+      if (!target) {
+        return res
+          .status(404)
+          .json({ message: "This comment is no longer available" });
+      }
+
+      const ancestors = target.ancestors.length
+        ? await Comment.find({ _id: { $in: target.ancestors }, review: id })
+        : [];
+      ancestors.sort((a, b) => a.depth - b.depth);
+
+      const populate = (docs) =>
+        Comment.populate(docs, [
+          { path: "user", select: "username profileImage" },
+          { path: "mentions.user", select: "username" },
+        ]);
+
+      const path = await populate([...ancestors, target]);
+
+      res.json({
+        comments: path.map(shapeComment),
+        commentId: String(target._id),
+        reviewOwnerId: review.user,
+      });
+    } catch (error) {
+      next(error);
+    }
+  },
+);
+
 router.post(
   "/:id/comments",
   protectRoute,
@@ -169,13 +222,15 @@ router.post(
         likeCount: review.likeCount,
         commentCount,
       });
-      notifyComment({
+      const activity = {
         review,
         comment,
         parentComment,
         actor: req.user,
         mentions: comment.mentions,
-      });
+      };
+      notifyComment(activity); // push
+      recordCommentActivity(activity); // the bell icon
 
       res.status(201).json({ comment: payload, commentCount });
     } catch (error) {
@@ -206,6 +261,8 @@ router.delete(
         likeCount: review.likeCount,
         commentCount,
       });
+
+      removeCommentActivity(deletedIds);
 
       res.json({ deletedIds: ids, commentCount });
     } catch (error) {

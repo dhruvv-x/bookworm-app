@@ -97,6 +97,35 @@ export const insertComment = (tree, comment, { force = false } = {}) => {
   return { nodes, children };
 };
 
+// Open ONE comment straight from a notification. `path` is [root, ..., comment]
+// (the server sends it in that order). Every comment goes into the list of its
+// own parent, so the whole chain becomes visible even though none of those
+// pages were loaded. Returns the tree and the ids to expand.
+// Safe to run next to a normal page load: known ids are never doubled.
+export const insertPath = (tree, path) => {
+  const nodes = { ...tree.nodes };
+  const children = { ...tree.children };
+  const expand = [];
+
+  for (const c of path) {
+    const prev = nodes[c._id];
+    nodes[c._id] = prev
+      ? { ...c, replyCount: Math.max(c.replyCount || 0, prev.replyCount || 0) }
+      : c;
+
+    const key = c.parent || ROOT;
+    const bucket = children[key] || newBucket();
+    if (!bucket.ids.includes(c._id)) {
+      const ids = sortIds([...bucket.ids, c._id], nodes, key);
+      children[key] = { ...bucket, ids };
+    } else if (!children[key]) {
+      children[key] = bucket;
+    }
+    if (c.parent) expand.push(c.parent);
+  }
+  return { tree: { nodes, children }, expand: [...new Set(expand)] };
+};
+
 // ids[0] = the deleted comment, the rest = its replies (deleted with it).
 export const removeComments = (tree, ids) => {
   const target = tree.nodes[ids[0]];

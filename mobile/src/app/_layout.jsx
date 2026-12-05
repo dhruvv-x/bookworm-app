@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import { View, ActivityIndicator, StyleSheet } from "react-native";
+import { View, ActivityIndicator, AppState, StyleSheet } from "react-native";
 import { Stack, useRouter, useSegments } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { SafeAreaProvider } from "react-native-safe-area-context";
@@ -7,7 +7,8 @@ import * as Notifications from "expo-notifications";
 import { useAuthStore } from "../store/authStore";
 import { useThemeStore, useColors } from "../store/themeStore";
 import { registerForPushAsync } from "../lib/pushNotifications";
-import { connectSocket, disconnectSocket } from "../lib/socket";
+import { connectSocket, disconnectSocket, onSocket } from "../lib/socket";
+import { useNotificationStore } from "../store/notificationStore";
 import UsernameRulesModal from "../components/UsernameRulesModal";
 
 export default function RootLayout() {
@@ -56,6 +57,28 @@ export default function RootLayout() {
     else disconnectSocket();
   }, [isSignedIn]);
 
+  // The number on the bell icon: load it, then keep it live
+  useEffect(() => {
+    const { fetchUnread, setUnread, reset } = useNotificationStore.getState();
+    if (!isSignedIn) {
+      reset();
+      return;
+    }
+    fetchUnread();
+
+    const offNew = onSocket("notification:new", (e) => setUnread(e?.unreadCount));
+    const offResync = onSocket("resync", fetchUnread);
+    const sub = AppState.addEventListener("change", (state) => {
+      if (state === "active") fetchUnread();
+    });
+
+    return () => {
+      offNew();
+      offResync();
+      sub.remove();
+    };
+  }, [isSignedIn]);
+
   // Tapping a notification (also works when the app was fully closed)
   const lastResponse = Notifications.useLastNotificationResponse();
   useEffect(() => {
@@ -67,9 +90,13 @@ export default function RootLayout() {
 
     const data = lastResponse.notification.request.content.data;
     if (data?.type === "comment" && data.reviewId) {
+      // commentId opens that exact comment (reply / tag), highlighted
       router.push({
         pathname: "/comments/[reviewId]",
-        params: { reviewId: data.reviewId },
+        params: {
+          reviewId: data.reviewId,
+          ...(data.commentId && { commentId: data.commentId }),
+        },
       });
     } else if (
       (data?.type === "new_review" || data?.type === "like") &&
@@ -77,7 +104,10 @@ export default function RootLayout() {
     ) {
       router.push({
         pathname: "/book/[titleKey]",
-        params: { titleKey: data.titleKey },
+        params: {
+          titleKey: data.titleKey,
+          ...(data.reviewId && { reviewId: data.reviewId }),
+        },
       });
     }
   }, [lastResponse, isSignedIn]);
@@ -93,16 +123,30 @@ export default function RootLayout() {
       >
         <Stack.Screen name="(tabs)" />
         <Stack.Screen name="(auth)" />
+        {/* Profile photo picker slides up over whatever screen is open */}
+        <Stack.Screen
+          name="avatar"
+          options={{
+            presentation: "transparentModal",
+            animation: "slide_from_bottom",
+            contentStyle: { backgroundColor: "transparent" },
+          }}
+        />
       </Stack>
 
       {/* First time in the app: explain how usernames work (shown once per account) */}
       <UsernameRulesModal
         visible={isSignedIn && !isCheckingAuth && user?.usernameInfoSeen !== true}
         username={user?.username}
+        avatar={user?.profileImage}
         onClose={markUsernameInfoSeen}
         onChoose={() => {
           markUsernameInfoSeen();
           router.push("/username");
+        }}
+        onChangePhoto={() => {
+          markUsernameInfoSeen();
+          router.push("/avatar");
         }}
       />
 

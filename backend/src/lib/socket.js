@@ -12,6 +12,10 @@ const OBJECT_ID = /^[0-9a-fA-F]{24}$/;
 
 let io = null;
 
+// Every signed-in socket also sits in its own "user:<id>" room, so the server
+// can tell ONE person "you have new notifications" (the bell badge).
+const userRoom = (userId) => `user:${userId}`;
+
 const bookRoom = (titleKey) => `book:${makeTitleKey(titleKey)}`;
 const reviewRoom = (reviewId) => `review:${reviewId}`;
 
@@ -69,6 +73,7 @@ export const initSocket = (httpServer) => {
 
   io.on("connection", (socket) => {
     socket.join(FEED_ROOM);
+    socket.join(userRoom(socket.data.userId));
 
     socket.on("book:join", (titleKey) => {
       if (typeof titleKey !== "string" || titleKey.length > 200) return;
@@ -158,5 +163,12 @@ export const emitCommentsDeleted = ({ reviewId, ids, commentCount }) => {
     server
       .to(reviewRoom(reviewId))
       .emit("comment:deleted", { reviewId: String(reviewId), ids, commentCount });
+  });
+};
+
+// Unread count of the bell icon, sent only to that person's open phones
+export const emitUnread = (userId, unreadCount) => {
+  safeEmit((server) => {
+    server.to(userRoom(userId)).emit("notification:new", { unreadCount });
   });
 };

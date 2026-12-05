@@ -37,7 +37,11 @@ export const notifyOtherReviewers = async (book, author) => {
     await sendPushToUsers(otherUserIds.slice(0, MAX_RECIPIENTS), {
       title: `New review of "${book.title}"`,
       body: `${author.username} rated it ${book.rating}/5`,
-      data: { type: "new_review", titleKey: book.titleKey },
+      data: {
+        type: "new_review",
+        titleKey: book.titleKey,
+        reviewId: String(book._id),
+      },
     });
   } catch (error) {
     console.error("notifyOtherReviewers failed:", error.message);
@@ -53,7 +57,11 @@ export const notifyLike = async ({ review, actor }) => {
     await sendPushToUsers([review.user], {
       title: `${actor.username} liked your review`,
       body: `of "${review.title}"`,
-      data: { type: "like", titleKey: review.titleKey },
+      data: {
+        type: "like",
+        titleKey: review.titleKey,
+        reviewId: String(review._id),
+      },
     });
   } catch (error) {
     console.error("notifyLike failed:", error.message);
@@ -76,6 +84,7 @@ export const notifyComment = async ({
     const data = {
       type: "comment",
       reviewId: String(review._id),
+      commentId: String(comment._id),
       titleKey: review.titleKey,
     };
     const body = preview(comment.text);

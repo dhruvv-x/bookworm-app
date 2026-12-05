@@ -6,6 +6,7 @@ import Comment from "../models/Comment.js";
 import protectRoute from "../middleware/auth.middleware.js";
 import { makeTitleKey } from "../lib/normalizeTitle.js";
 import { notifyOtherReviewers } from "../lib/notifications.js";
+import { recordNewReviewActivity, removeReviewActivity } from "../lib/activity.js";
 import { emitReviewEvent } from "../lib/socket.js";
 import { validate } from "../middleware/validate.middleware.js";
 import {
@@ -87,6 +88,7 @@ router.post(
 
       // Fire-and-forget: do NOT await, so the user gets their response instantly
       notifyOtherReviewers(newBook, req.user);
+      recordNewReviewActivity({ book: newBook, author: req.user });
 
       emitReviewEvent({
         action: "created",
@@ -357,6 +359,7 @@ router.delete(
           Like.deleteMany({ review: book._id }),
           Comment.deleteMany({ review: book._id }),
         ]);
+        await removeReviewActivity(book._id);
       } catch (error) {
         console.error("cleanup of likes/comments failed:", error.message);
       }

@@ -3,7 +3,7 @@ import {
   View,
   Text,
   FlatList,
-  Image,
+  Animated,
   TextInput,
   TouchableOpacity,
   ActivityIndicator,
@@ -14,6 +14,9 @@ import {
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import AsyncStorage from "@react-native-async-storage/async-storage";
+import Avatar from "../../components/Avatar";
+import SwipeToReply from "../../components/SwipeToReply";
 import { useAuthStore } from "../../store/authStore";
 import { useColors } from "../../store/themeStore";
 import { API_URL } from "../../constants/api";
@@ -26,14 +29,44 @@ import {
   mergePage,
   setLoading,
   insertComment,
+  insertPath,
   removeComments,
   flatten,
 } from "../../lib/commentTree";
 
-const getAvatarUrl = (url) =>
-  url
-    ? url.replace("/svg?", "/png?")
-    : "https://api.dicebear.com/7.x/avataaars/png?seed=bookworm";
+const HINT_KEY = "swipeReplyHintSeen";
+
+// The comment opened from a notification glows for a moment, then fades
+function Flash({ active, color }) {
+  const [opacity] = useState(() => new Animated.Value(0));
+
+  useEffect(() => {
+    if (!active) return;
+    opacity.setValue(1);
+    const animation = Animated.timing(opacity, {
+      toValue: 0,
+      duration: 2200,
+      delay: 900,
+      useNativeDriver: true,
+    });
+    animation.start();
+    return () => animation.stop();
+  }, [active, opacity]);
+
+  return (
+    <Animated.View
+      pointerEvents="none"
+      style={{
+        ...StyleSheet.absoluteFillObject,
+        marginHorizontal: -8,
+        marginVertical: -4,
+        borderRadius: 10,
+        backgroundColor: color,
+        opacity: opacity.interpolate({ inputRange: [0, 1], outputRange: [0, 0.18] }),
+      }}
+    />
+  );
+}
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
@@ -55,8 +88,9 @@ const PAGE_SIZE = 10;
 const MAX_INDENT_LEVEL = 3;
 
 export default function CommentsScreen() {
-  const { reviewId } = useLocalSearchParams();
+  const { reviewId, commentId } = useLocalSearchParams();
   const id = String(reviewId);
+  const focusId = commentId ? String(commentId) : null; // set when opened from a notification
 
   const router = useRouter();
   const insets = useSafeAreaInsets();
@@ -77,10 +111,14 @@ export default function CommentsScreen() {
   const [deletingId, setDeletingId] = useState(null);
   const [selection, setSelection] = useState({ start: 0, end: 0 });
   const [remoteUsers, setRemoteUsers] = useState([]); // server search results
+  const [highlightId, setHighlightId] = useState(null);
+  const [scrollTarget, setScrollTarget] = useState(null);
+  const [showHint, setShowHint] = useState(false);
 
   const inFlight = useRef(new Set());
   const listRef = useRef(null);
   const inputRef = useRef(null);
+  const focusedRef = useRef(null); // the notification comment we already opened
 
   // key = "root" (top-level) or a comment id (its replies)
   const loadPage = useCallback(
@@ -122,6 +160,32 @@ export default function CommentsScreen() {
     loadPage(ROOT, 1);
   }, [loadPage]);
 
+  // Opened from a notification: load that exact comment (with the chain above
+  // it), open the replies leading to it, scroll there and make it glow.
+  useEffect(() => {
+    if (!focusId || focusedRef.current === focusId) return;
+    focusedRef.current = focusId;
+
+    (async () => {
+      try {
+        const response = await authFetch(
+          `${API_URL}/books/${id}/comments/${focusId}/focus`,
+        );
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.message || "Could not open that comment");
+
+        const parents = data.comments.filter((c) => c.parent).map((c) => c.parent);
+        setTree((t) => insertPath(t, data.comments).tree);
+        setExpanded((prev) => new Set([...prev, ...parents]));
+        setHighlightId(focusId);
+        setScrollTarget(focusId);
+        setTimeout(() => setHighlightId(null), 4500);
+      } catch (e) {
+        Alert.alert("Comment unavailable", e.message);
+      }
+    })();
+  }, [focusId, id]);
+
   // Live thread: join this review's room while the screen is open
   useEffect(() => {
     joinReview(id);
@@ -155,6 +219,30 @@ export default function CommentsScreen() {
   }, [id, loadPage]);
 
   const rows = useMemo(() => flatten(tree, expanded), [tree, expanded]);
+
+  // Wait until the normal first page is in (it shifts the rows), then scroll
+  useEffect(() => {
+    if (!scrollTarget || initialLoading) return;
+    const index = rows.findIndex((r) => r.key === `c:${scrollTarget}`);
+    if (index < 0) return;
+    const timer = setTimeout(() => {
+      listRef.current?.scrollToIndex({ index, viewPosition: 0.35, animated: true });
+      setScrollTarget(null);
+    }, 250);
+    return () => clearTimeout(timer);
+  }, [rows, scrollTarget, initialLoading]);
+
+  // One-time tip about swiping, shown the first time there is something to swipe
+  useEffect(() => {
+    AsyncStorage.getItem(HINT_KEY)
+      .then((seen) => setShowHint(seen !== "1"))
+      .catch(() => {});
+  }, []);
+
+  const dismissHint = () => {
+    setShowHint(false);
+    AsyncStorage.setItem(HINT_KEY, "1").catch(() => {});
+  };
   const rootBucket = tree.children[ROOT];
 
   // ----- @mention suggestions -----
@@ -231,6 +319,7 @@ export default function CommentsScreen() {
   };
 
   const startReply = (node) => {
+    if (showHint) dismissHint();
     const username = node.user?.username || "user";
     setReplyTo({ id: node._id, username });
     // Like Instagram: a reply starts by tagging the person you answer (they can remove it).
@@ -341,11 +430,10 @@ export default function CommentsScreen() {
       !!myId && (String(node.user?._id) === myId || ownerId === myId);
 
     return (
-      <View style={[styles.commentRow, { marginLeft: indent }]}>
-        <Image
-          source={{ uri: getAvatarUrl(node.user?.profileImage) }}
-          style={styles.avatar}
-        />
+      <SwipeToReply style={styles.swipeWrap} onReply={() => startReply(node)}>
+        <Flash active={highlightId === node._id} color={COLORS.primary} />
+        <View style={[styles.commentRow, { marginLeft: indent }]}>
+        <Avatar uri={node.user?.profileImage} size={30} />
         <View style={{ flex: 1 }}>
           <View style={styles.nameRow}>
             <Text style={styles.username} numberOfLines={1}>
@@ -391,7 +479,8 @@ export default function CommentsScreen() {
               ))}
           </View>
         </View>
-      </View>
+        </View>
+      </SwipeToReply>
     );
   };
 
@@ -438,6 +527,27 @@ export default function CommentsScreen() {
           contentContainerStyle={styles.list}
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
+          onScrollToIndexFailed={(info) => {
+            // row not measured yet: jump near it, then try again
+            listRef.current?.scrollToOffset({
+              offset: info.averageItemLength * info.index,
+              animated: false,
+            });
+            setTimeout(() => setScrollTarget(focusId), 200);
+          }}
+          ListHeaderComponent={
+            showHint && rows.length > 0 ? (
+              <View style={styles.hint}>
+                <Ionicons name="arrow-undo" size={16} color={COLORS.primary} />
+                <Text style={styles.hintText}>
+                  Tip: swipe a comment sideways to reply and tag that person.
+                </Text>
+                <TouchableOpacity onPress={dismissHint} hitSlop={10}>
+                  <Ionicons name="close" size={18} color={COLORS.textSecondary} />
+                </TouchableOpacity>
+              </View>
+            ) : null
+          }
           onEndReachedThreshold={0.4}
           onEndReached={() => {
             if (rootBucket?.hasMore && !rootBucket.loading && rootBucket.page >= 1) {
@@ -469,10 +579,7 @@ export default function CommentsScreen() {
                 style={styles.suggestRow}
                 onPress={() => pickMention(u)}
               >
-                <Image
-                  source={{ uri: getAvatarUrl(u.profileImage) }}
-                  style={styles.suggestAvatar}
-                />
+                <Avatar uri={u.profileImage} size={28} />
                 <Text style={styles.suggestName}>@{u.username}</Text>
               </TouchableOpacity>
             ))}
@@ -554,8 +661,20 @@ const createStyles = (COLORS) =>
     },
     retryText: { color: COLORS.white, fontWeight: "600" },
     list: { padding: 16, paddingBottom: 24, flexGrow: 1 },
-    commentRow: { flexDirection: "row", gap: 10, marginBottom: 16 },
-    avatar: { width: 30, height: 30, borderRadius: 15, backgroundColor: COLORS.border },
+    swipeWrap: { marginBottom: 16 },
+    commentRow: { flexDirection: "row", gap: 10 },
+    hint: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 8,
+      padding: 10,
+      marginBottom: 14,
+      borderRadius: 10,
+      backgroundColor: COLORS.cardBackground,
+      borderWidth: 1,
+      borderColor: COLORS.border,
+    },
+    hintText: { flex: 1, color: COLORS.textDark, fontSize: 13, lineHeight: 18 },
     nameRow: { flexDirection: "row", alignItems: "center", gap: 8 },
     username: { fontWeight: "700", color: COLORS.textPrimary, fontSize: 14, flexShrink: 1 },
     time: { color: COLORS.textSecondary, fontSize: 12 },
@@ -579,7 +698,6 @@ const createStyles = (COLORS) =>
       paddingHorizontal: 12,
       paddingVertical: 8,
     },
-    suggestAvatar: { width: 28, height: 28, borderRadius: 14, backgroundColor: COLORS.border },
     suggestName: { color: COLORS.textPrimary, fontWeight: "600", fontSize: 14 },
     moreRow: { marginBottom: 16 },
     inputWrap: {

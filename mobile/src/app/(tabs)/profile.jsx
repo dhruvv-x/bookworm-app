@@ -13,17 +13,12 @@ import {
 import { useFocusEffect, useRouter } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import Avatar from "../../components/Avatar";
 import { useAuthStore } from "../../store/authStore";
 import { useThemeStore, useColors } from "../../store/themeStore";
 import { THEMES } from "../../constants/colors";
 import { API_URL } from "../../constants/api";
 import { authFetch } from "../../lib/apiClient";
-
-// DiceBear ka svg avatar React Native mein nahi dikhta, png bana do
-const getAvatarUrl = (url) =>
-  url
-    ? url.replace("/svg?", "/png?")
-    : "https://api.dicebear.com/7.x/avataaars/png?seed=bookworm";
 
 const MONTHS = [
   "Jan",
@@ -211,10 +206,18 @@ export default function Profile() {
           <View>
             {/* User info */}
             <View style={styles.profileCard}>
-              <Image
-                source={{ uri: getAvatarUrl(user?.profileImage) }}
-                style={styles.avatar}
-              />
+              <TouchableOpacity
+                style={styles.avatarWrap}
+                activeOpacity={0.85}
+                onPress={() => router.push("/avatar")}
+                accessibilityRole="button"
+                accessibilityLabel="Change profile photo"
+              >
+                <Avatar uri={user?.profileImage} size={70} />
+                <View style={styles.cameraBadge}>
+                  <Ionicons name="camera" size={13} color={COLORS.white} />
+                </View>
+              </TouchableOpacity>
               <View style={{ flex: 1 }}>
                 <TouchableOpacity
                   style={styles.usernameRow}
@@ -330,12 +333,19 @@ const createStyles = (COLORS) =>
       borderColor: COLORS.border,
       marginBottom: 18,
     },
-    avatar: {
-      width: 70,
-      height: 70,
-      borderRadius: 35,
-      marginRight: 16,
-      backgroundColor: COLORS.border,
+    avatarWrap: { marginRight: 16 },
+    cameraBadge: {
+      position: "absolute",
+      right: -2,
+      bottom: -2,
+      width: 26,
+      height: 26,
+      borderRadius: 13,
+      backgroundColor: COLORS.primary,
+      borderWidth: 2,
+      borderColor: COLORS.cardBackground,
+      alignItems: "center",
+      justifyContent: "center",
     },
     usernameRow: { flexDirection: "row", alignItems: "center", gap: 8 },
     username: { fontSize: 20, fontWeight: "700", color: COLORS.textPrimary },

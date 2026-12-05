@@ -38,3 +38,8 @@ export const createCommentSchema = {
 export const deleteCommentSchema = {
   params: z.object({ id: objectId, commentId: objectId }),
 };
+
+// One comment plus the chain of comments above it (used by notifications)
+export const focusCommentSchema = {
+  params: z.object({ id: objectId, commentId: objectId }),
+};

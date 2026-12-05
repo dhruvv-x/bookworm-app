@@ -29,7 +29,29 @@ Android only. You may need to allow "Install unknown apps" on your phone. The fi
 - Tag people with `@username` in a comment or reply. Typing `@` shows suggestions (people in the thread first). Tagged people get a push notification. Replies start by tagging the person you answer
 - Usernames: 3-30 characters (letters, numbers, `.` and `_`), always lowercase and unique
 - You can change your username only **2 times every 14 days** (profile > tap your username). Signing up does not count as a change
-- The first time someone opens the app, an info card explains these rules
+- The first time someone opens the app, a short welcome card shows their username and lets them keep it, change it, or add a profile photo
+
+- **Swipe to reply.** Swipe any comment sideways and let go: the reply box opens with that person already tagged. A one-time tip explains it the first time
+
+## Profile pictures
+
+- Tap your picture on the profile tab. A sheet slides up with a live preview, an **Upload a photo** button and **10 avatar styles** (12 faces each)
+- Nothing changes until you press **Save**. **Use default** goes back to the starter avatar
+- Uploaded photos are cropped square (face-centred) by Cloudinary, and the old photo is deleted when you replace it
+- The server only accepts a known avatar style plus a simple seed, so nobody can store an arbitrary link as a profile picture
+
+## Notifications
+
+The bell on the home screen shows how many things are new. Tap it to open the activity list.
+
+- **Likes** are grouped into one line per review: "alice, bob and 3 others liked your review of ..."
+- **Comments** on your review, **replies** to your comments, and **tags** (`@you`) in *any* comment on *any* book
+- **New reviews** of a book you have also reviewed
+- Tapping a comment, reply or tag opens that exact comment: the thread opens to it, scrolls there and the comment glows for a moment. Tapping a like opens the book and outlines the review
+- Filters: All, Likes, Comments, Mentions. Sections: New, Today, This week, Earlier
+- Live: the badge updates over the socket while the app is open, and push notifications open the same screens
+- Nothing is sent for your own actions, nobody is notified twice about one comment, and deleting a comment or review removes its notifications
+- Notifications expire after 60 days (database TTL index)
 
 ### Upgrading an existing database
 
@@ -60,14 +82,16 @@ BOOKWORM-APP
 │       ├── index.js
 │       ├── lib          # db, cloudinary, cron keep-alive, title normalizer
 │       ├── middleware   # JWT auth guard
-│       ├── models       # User, Book
+│       ├── models       # User, Book, Comment, Like, Notification
 │       ├── routes       # authRoutes, bookRoutes
 │       └── scripts      # one-time titleKey backfill
 └── mobile
     └── src
         ├── app
         │   ├── (auth)   # login, signup
-        │   ├── (tabs)   # home, create, profile
+        │   ├── (tabs)   # home (with the bell), create, profile
+        │   ├── notifications.jsx  # activity list
+        │   ├── avatar.jsx         # profile photo sheet
         │   ├── book     # book detail with all reviews
         │   └── edit     # edit a review
         ├── constants    # API URL, theme colours
@@ -138,6 +162,13 @@ All book routes need an `Authorization: Bearer <token>` header.
 | POST | `/api/books` | Share a new book review |
 | PUT | `/api/books/:id` | Edit your review (caption, rating, optional new image) |
 | DELETE | `/api/books/:id` | Delete your review |
+| GET | `/api/books/:id/comments/:commentId/focus` | One comment plus the comments above it (used by notifications) |
+| PUT | `/api/users/me/avatar` | Set a ready-made avatar `{ style, seed }` or upload a photo `{ image }` |
+| DELETE | `/api/users/me/avatar` | Back to the default avatar |
+| GET | `/api/notifications?filter=all&before=<date>&limit=20` | Activity list, newest first |
+| GET | `/api/notifications/unread-count` | Number shown on the bell |
+| POST | `/api/notifications/read-all` | Mark everything as seen |
+| POST | `/api/notifications/read` | Mark the given `{ ids }` as seen |
 
 ## Build an Android APK
 
@@ -161,8 +192,8 @@ When the build finishes, EAS prints a download link and a QR code.
 ## Roadmap
 
 - Rate limiting on auth routes
-- Likes or helpful votes on reviews
-- Profile photo upload
+- Follow readers and a "following" feed
+- Taking a photo with the camera for the profile picture
 - Secure token storage with `expo-secure-store`
 
 ## Author

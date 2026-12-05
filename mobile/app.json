@@ -38,7 +38,7 @@
       [
         "expo-image-picker",
         {
-          "photosPermission": "BookWorm ko book cover choose karne ke liye tumhari photos chahiye."
+          "photosPermission": "BookWorm needs your photos so you can pick book covers and a profile picture."
         }
       ],
       [

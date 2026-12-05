@@ -1,20 +1,19 @@
 import { useMemo } from "react";
 import { Modal, View, Text, TouchableOpacity, StyleSheet } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
+import Avatar from "./Avatar";
 import { useColors } from "../store/themeStore";
 
-const RULES = [
-  { icon: "at-outline", text: "Your username is how people find and tag you, like @yourname." },
-  { icon: "shield-checkmark-outline", text: "It is unique. Nobody else can have the same one." },
-  { icon: "text-outline", text: "3 to 30 characters: letters, numbers, periods and underscores." },
-  {
-    icon: "time-outline",
-    text: "You can change it only 2 times every 14 days, so choose carefully.",
-  },
-];
-
-// Shown once, the first time someone opens the app.
-export default function UsernameRulesModal({ visible, username, onClose, onChoose }) {
+// Shown once, the first time someone opens the app. Short on purpose:
+// who you are here, why the username matters, and two ways to make it yours.
+export default function UsernameRulesModal({
+  visible,
+  username,
+  avatar,
+  onClose,
+  onChoose,
+  onChangePhoto,
+}) {
   const COLORS = useColors();
   const styles = useMemo(() => createStyles(COLORS), [COLORS]);
 
@@ -22,21 +21,27 @@ export default function UsernameRulesModal({ visible, username, onClose, onChoos
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
       <View style={styles.backdrop}>
         <View style={styles.card}>
-          <Text style={styles.title}>Your username</Text>
-          {!!username && <Text style={styles.current}>You are @{username}</Text>}
+          <View style={styles.avatarWrap}>
+            <Avatar uri={avatar} size={76} ring />
+          </View>
 
-          {RULES.map((rule) => (
-            <View key={rule.icon} style={styles.ruleRow}>
-              <Ionicons name={rule.icon} size={20} color={COLORS.primary} />
-              <Text style={styles.ruleText}>{rule.text}</Text>
-            </View>
-          ))}
+          <Text style={styles.title}>You’re @{username}</Text>
+          <Text style={styles.body}>
+            That’s how other readers find you and tag you in comments. You can change it
+            later, up to twice every 14 days, so it’s worth a quick look now.
+          </Text>
+          <Text style={styles.note}>Letters, numbers, dots and underscores.</Text>
 
           <TouchableOpacity style={styles.primaryBtn} onPress={onClose}>
-            <Text style={styles.primaryText}>Got it</Text>
+            <Text style={styles.primaryText}>Looks good</Text>
           </TouchableOpacity>
           <TouchableOpacity style={styles.secondaryBtn} onPress={onChoose}>
-            <Text style={styles.secondaryText}>Choose a different username</Text>
+            <Text style={styles.secondaryText}>Change username</Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity style={styles.photoRow} onPress={onChangePhoto}>
+            <Ionicons name="camera-outline" size={18} color={COLORS.textSecondary} />
+            <Text style={styles.photoText}>Add a profile photo</Text>
           </TouchableOpacity>
         </View>
       </View>
@@ -54,16 +59,26 @@ const createStyles = (COLORS) =>
     },
     card: {
       backgroundColor: COLORS.cardBackground,
-      borderRadius: 18,
-      padding: 22,
+      borderRadius: 20,
+      paddingHorizontal: 22,
+      paddingTop: 26,
+      paddingBottom: 14,
       borderWidth: 1,
       borderColor: COLORS.border,
+      alignItems: "center",
     },
-    title: { fontSize: 22, fontWeight: "700", color: COLORS.textPrimary },
-    current: { color: COLORS.textSecondary, marginTop: 4, marginBottom: 14, fontSize: 15 },
-    ruleRow: { flexDirection: "row", gap: 12, alignItems: "flex-start", marginTop: 12 },
-    ruleText: { flex: 1, color: COLORS.textDark, fontSize: 14, lineHeight: 20 },
+    avatarWrap: { marginBottom: 14 },
+    title: { fontSize: 22, fontWeight: "700", color: COLORS.textPrimary, textAlign: "center" },
+    body: {
+      marginTop: 10,
+      color: COLORS.textDark,
+      fontSize: 15,
+      lineHeight: 22,
+      textAlign: "center",
+    },
+    note: { marginTop: 8, color: COLORS.textSecondary, fontSize: 13, textAlign: "center" },
     primaryBtn: {
+      alignSelf: "stretch",
       marginTop: 22,
       backgroundColor: COLORS.primary,
       borderRadius: 12,
@@ -71,6 +86,14 @@ const createStyles = (COLORS) =>
       alignItems: "center",
     },
     primaryText: { color: COLORS.white, fontWeight: "700", fontSize: 16 },
-    secondaryBtn: { marginTop: 10, paddingVertical: 8, alignItems: "center" },
-    secondaryText: { color: COLORS.primary, fontWeight: "600", fontSize: 14 },
+    secondaryBtn: { marginTop: 6, paddingVertical: 10, alignItems: "center" },
+    secondaryText: { color: COLORS.primary, fontWeight: "600", fontSize: 15 },
+    photoRow: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 6,
+      paddingVertical: 8,
+      marginTop: 2,
+    },
+    photoText: { color: COLORS.textSecondary, fontSize: 14, fontWeight: "500" },
   });
