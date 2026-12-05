@@ -3,10 +3,24 @@ import bcrypt from "bcryptjs";
 
 const userSchema = new mongoose.Schema(
   {
+    // Always lowercase (see lib/username.js), so uniqueness ignores case.
     username: {
       type: String,
       required: true,
       unique: true,
+      lowercase: true,
+      trim: true,
+    },
+    // When the username was changed (only the last 2 are kept).
+    // Used for the "2 changes per 14 days" rule. Signing up does not count.
+    usernameChanges: {
+      type: [Date],
+      default: [],
+    },
+    // Has this user seen the "how usernames work" info card?
+    usernameInfoSeen: {
+      type: Boolean,
+      default: false,
     },
     email: {
       type: String,

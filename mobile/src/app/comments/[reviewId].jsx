@@ -19,8 +19,8 @@ import { useColors } from "../../store/themeStore";
 import { API_URL } from "../../constants/api";
 import { authFetch } from "../../lib/apiClient";
 import { joinReview, leaveReview, onSocket } from "../../lib/socket";
+import { splitMentions, getActiveMention, applyMention } from "../../lib/mentions";
 import {
-  MAX_DEPTH,
   ROOT,
   emptyTree,
   mergePage,
@@ -75,6 +75,8 @@ export default function CommentsScreen() {
   const [replyTo, setReplyTo] = useState(null); // { id, username }
   const [sending, setSending] = useState(false);
   const [deletingId, setDeletingId] = useState(null);
+  const [selection, setSelection] = useState({ start: 0, end: 0 });
+  const [remoteUsers, setRemoteUsers] = useState([]); // server search results
 
   const inFlight = useRef(new Set());
   const listRef = useRef(null);
@@ -155,6 +157,67 @@ export default function CommentsScreen() {
   const rows = useMemo(() => flatten(tree, expanded), [tree, expanded]);
   const rootBucket = tree.children[ROOT];
 
+  // ----- @mention suggestions -----
+  const activeMention = useMemo(
+    () =>
+      selection.start === selection.end ? getActiveMention(text, selection.start) : null,
+    [text, selection],
+  );
+  const query = activeMention?.query ?? null;
+
+  // People already in this thread come first (like Instagram)
+  const participants = useMemo(() => {
+    const seen = new Map();
+    for (const node of Object.values(tree.nodes)) {
+      const u = node.user;
+      if (u?._id && String(u._id) !== myId && !seen.has(u._id)) seen.set(u._id, u);
+    }
+    return [...seen.values()];
+  }, [tree.nodes, myId]);
+
+  useEffect(() => {
+    if (!query) {
+      setRemoteUsers([]);
+      return;
+    }
+    const timer = setTimeout(async () => {
+      try {
+        const response = await authFetch(
+          `${API_URL}/users/search?q=${encodeURIComponent(query)}`,
+        );
+        const data = await response.json();
+        if (response.ok) setRemoteUsers(data.users);
+      } catch (e) {
+        console.log("mention search error:", e);
+      }
+    }, 200);
+    return () => clearTimeout(timer);
+  }, [query]);
+
+  const suggestions = useMemo(() => {
+    if (query === null) return [];
+    const local = participants.filter((u) => u.username.startsWith(query));
+    const ids = new Set(local.map((u) => String(u._id)));
+    const remote = query ? remoteUsers.filter((u) => !ids.has(String(u._id))) : [];
+    return [...local, ...remote].slice(0, 6);
+  }, [query, participants, remoteUsers]);
+
+  const pickMention = (u) => {
+    const result = applyMention(text, selection.start, activeMention, u.username);
+    setText(result.text);
+    setSelection({ start: result.cursor, end: result.cursor });
+    setRemoteUsers([]);
+    inputRef.current?.focus();
+  };
+
+  const onChangeText = (value) => {
+    // typing at the end: move our idea of the cursor along right away
+    if (selection.start >= text.length) {
+      setSelection({ start: value.length, end: value.length });
+    }
+    setText(value);
+  };
+
   const toggleReplies = (node) => {
     const isOpen = expanded.has(node._id);
     setExpanded((prev) => {
@@ -170,8 +233,11 @@ export default function CommentsScreen() {
   const startReply = (node) => {
     const username = node.user?.username || "user";
     setReplyTo({ id: node._id, username });
-    // At the deepest level the reply sits beside this comment, so mention who it is for
-    setText(node.depth >= MAX_DEPTH ? `@${username} ` : "");
+    // Like Instagram: a reply starts by tagging the person you answer (they can remove it).
+    // Own comments are not tagged.
+    const prefill = String(node.user?._id) === myId ? "" : `@${username} `;
+    setText(prefill);
+    setSelection({ start: prefill.length, end: prefill.length });
     inputRef.current?.focus();
   };
 
@@ -202,6 +268,7 @@ export default function CommentsScreen() {
       }
 
       setText("");
+      setSelection({ start: 0, end: 0 });
       setReplyTo(null);
     } catch (e) {
       Alert.alert("Error", e.message);
@@ -287,7 +354,17 @@ export default function CommentsScreen() {
             <Text style={styles.time}>{timeAgo(node.createdAt)}</Text>
           </View>
 
-          <Text style={styles.commentText}>{node.text}</Text>
+          <Text style={styles.commentText}>
+            {splitMentions(node.text, node.mentions).map((part, i) =>
+              part.mention ? (
+                <Text key={i} style={styles.mention}>
+                  {part.text}
+                </Text>
+              ) : (
+                part.text
+              ),
+            )}
+          </Text>
 
           <View style={styles.actionsRow}>
             <TouchableOpacity onPress={() => startReply(node)} hitSlop={8}>
@@ -384,6 +461,23 @@ export default function CommentsScreen() {
       )}
 
       <View style={[styles.inputWrap, { paddingBottom: insets.bottom + 8 }]}>
+        {suggestions.length > 0 && (
+          <View style={styles.suggestBox}>
+            {suggestions.map((u) => (
+              <TouchableOpacity
+                key={u._id}
+                style={styles.suggestRow}
+                onPress={() => pickMention(u)}
+              >
+                <Image
+                  source={{ uri: getAvatarUrl(u.profileImage) }}
+                  style={styles.suggestAvatar}
+                />
+                <Text style={styles.suggestName}>@{u.username}</Text>
+              </TouchableOpacity>
+            ))}
+          </View>
+        )}
         {replyTo && (
           <View style={styles.replyChip}>
             <Text style={styles.replyChipText} numberOfLines={1}>
@@ -393,6 +487,7 @@ export default function CommentsScreen() {
               onPress={() => {
                 setReplyTo(null);
                 setText("");
+                setSelection({ start: 0, end: 0 });
               }}
               hitSlop={8}
             >
@@ -404,10 +499,11 @@ export default function CommentsScreen() {
           <TextInput
             ref={inputRef}
             style={styles.input}
-            placeholder={replyTo ? "Write a reply..." : "Add a comment..."}
+            placeholder={replyTo ? "Write a reply..." : "Add a comment... use @ to tag"}
             placeholderTextColor={COLORS.placeholderText}
             value={text}
-            onChangeText={setText}
+            onChangeText={onChangeText}
+            onSelectionChange={(e) => setSelection(e.nativeEvent.selection)}
             multiline
             maxLength={1000}
           />
@@ -467,6 +563,24 @@ const createStyles = (COLORS) =>
     actionsRow: { flexDirection: "row", alignItems: "center", gap: 16, marginTop: 6 },
     actionText: { color: COLORS.textSecondary, fontSize: 13, fontWeight: "600" },
     linkText: { color: COLORS.primary, fontSize: 13, fontWeight: "600" },
+    mention: { color: COLORS.primary, fontWeight: "600" },
+    suggestBox: {
+      marginBottom: 8,
+      borderRadius: 12,
+      borderWidth: 1,
+      borderColor: COLORS.border,
+      backgroundColor: COLORS.background,
+      overflow: "hidden",
+    },
+    suggestRow: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 10,
+      paddingHorizontal: 12,
+      paddingVertical: 8,
+    },
+    suggestAvatar: { width: 28, height: 28, borderRadius: 14, backgroundColor: COLORS.border },
+    suggestName: { color: COLORS.textPrimary, fontWeight: "600", fontSize: 14 },
     moreRow: { marginBottom: 16 },
     inputWrap: {
       borderTopWidth: 1,

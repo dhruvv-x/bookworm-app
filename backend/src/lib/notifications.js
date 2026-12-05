@@ -61,23 +61,48 @@ export const notifyLike = async ({ review, actor }) => {
 };
 
 // New comment: review owner gets it. Reply: the person you replied to gets it.
-// Nobody is notified about their own action, and nobody twice.
-export const notifyComment = async ({ review, comment, parentComment, actor }) => {
+// Tagged people (@username) get their own "mentioned you" alert.
+// Nobody is notified about their own action, and nobody twice: if the person
+// you replied to is also tagged (the app starts a reply with their @username),
+// they only get the "replied to your comment" one.
+export const notifyComment = async ({
+  review,
+  comment,
+  parentComment,
+  actor,
+  mentions = [],
+}) => {
   try {
-    const recipient = parentComment ? parentComment.user : review.user;
-    if (String(recipient) === String(actor._id)) return;
+    const data = {
+      type: "comment",
+      reviewId: String(review._id),
+      titleKey: review.titleKey,
+    };
+    const body = preview(comment.text);
 
-    await sendPushToUsers([recipient], {
-      title: parentComment
-        ? `${actor.username} replied to your comment`
-        : `${actor.username} commented on your review`,
-      body: preview(comment.text),
-      data: {
-        type: "comment",
-        reviewId: String(review._id),
-        titleKey: review.titleKey,
-      },
-    });
+    const recipient = String(parentComment ? parentComment.user : review.user);
+
+    const mentionedIds = [
+      ...new Set(mentions.map((m) => String(m.user))),
+    ].filter((id) => id !== String(actor._id) && id !== recipient);
+
+    if (recipient !== String(actor._id)) {
+      await sendPushToUsers([recipient], {
+        title: parentComment
+          ? `${actor.username} replied to your comment`
+          : `${actor.username} commented on your review`,
+        body,
+        data,
+      });
+    }
+
+    if (mentionedIds.length > 0) {
+      await sendPushToUsers(mentionedIds, {
+        title: `${actor.username} mentioned you in a comment`,
+        body,
+        data,
+      });
+    }
   } catch (error) {
     console.error("notifyComment failed:", error.message);
   }

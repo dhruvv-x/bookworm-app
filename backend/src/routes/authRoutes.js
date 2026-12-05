@@ -1,5 +1,6 @@
 import express from "express";
 import User from "../models/User.js";
+import { publicUser } from "../lib/publicUser.js";
 import { validate } from "../middleware/validate.middleware.js";
 import {
   registerSchema,
@@ -16,12 +17,6 @@ import {
 
 const router = express.Router();
 
-const publicUser = (user) => ({
-  id: user._id,
-  username: user.username,
-  email: user.email,
-  profileImage: user.profileImage,
-});
 
 const SESSION_EXPIRED = {
   message: "Session expired. Please log in again.",

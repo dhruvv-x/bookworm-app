@@ -23,6 +23,24 @@ Android only. You may need to allow "Install unknown apps" on your phone. The fi
 - Remove a wrongly picked image with a cross and choose again
 - Pull to refresh, infinite scroll, and multiple colour themes saved on the device
 
+## Comments, @tags and usernames
+
+- Comment on any review, and reply to comments (threaded, like Instagram)
+- Tag people with `@username` in a comment or reply. Typing `@` shows suggestions (people in the thread first). Tagged people get a push notification. Replies start by tagging the person you answer
+- Usernames: 3-30 characters (letters, numbers, `.` and `_`), always lowercase and unique
+- You can change your username only **2 times every 14 days** (profile > tap your username). Signing up does not count as a change
+- The first time someone opens the app, an info card explains these rules
+
+### Upgrading an existing database
+
+Run this once so old usernames follow the new rules (lowercase, no spaces):
+
+```bash
+cd backend
+node src/scripts/backfillUsernames.js          # dry run, only prints
+node src/scripts/backfillUsernames.js --apply  # really updates
+```
+
 ## Tech stack
 
 | Layer | Tools |

@@ -18,6 +18,19 @@ const commentSchema = new mongoose.Schema(
       trim: true,
       maxlength: 1000,
     },
+    // People tagged with @username. We keep the user id (so a later username
+    // change still points to the right person) and the handle that was typed
+    // (so the app knows which "@..." in the text it belongs to).
+    mentions: {
+      type: [
+        {
+          user: { type: mongoose.Schema.Types.ObjectId, ref: "User" },
+          handle: { type: String },
+          _id: false,
+        },
+      ],
+      default: [],
+    },
     // null = top-level comment, otherwise the comment this one replies to
     parent: {
       type: mongoose.Schema.Types.ObjectId,

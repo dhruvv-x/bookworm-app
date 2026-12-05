@@ -11,10 +11,11 @@ import {
   setSessionExpiredHandler,
 } from "../lib/session";
 import { takeStoredPushToken } from "../lib/pushNotifications";
+import { authFetch } from "../lib/apiClient";
 
 // Tokens are NOT kept here on purpose (see lib/session.js).
 // `user` being set is what means "signed in" for the whole app.
-export const useAuthStore = create((set) => ({
+export const useAuthStore = create((set, get) => ({
   user: null,
   isLoading: false,
   isCheckingAuth: true,
@@ -95,6 +96,42 @@ export const useAuthStore = create((set) => ({
       set({ user: null });
     } finally {
       set({ isCheckingAuth: false });
+    }
+  },
+
+  // Merge new profile fields (e.g. a new username) into the signed-in user
+  // and keep the saved copy in sync.
+  updateUser: async (patch) => {
+    const current = get().user;
+    if (!current) return;
+    const user = { ...current, ...patch };
+    set({ user });
+    try {
+      await AsyncStorage.setItem("user", JSON.stringify(user));
+    } catch (error) {
+      console.log("updateUser error:", error);
+    }
+  },
+
+  // The saved profile can be old (e.g. renamed on another phone): ask the server.
+  refreshUser: async () => {
+    try {
+      const response = await authFetch(`${API_URL}/users/me`);
+      if (!response.ok) return;
+      const data = await response.json();
+      await get().updateUser(data.user);
+    } catch (error) {
+      console.log("refreshUser error:", error); // offline is fine, keep the saved copy
+    }
+  },
+
+  // "How usernames work" card was shown: remember it (instantly here, then on the server)
+  markUsernameInfoSeen: async () => {
+    await get().updateUser({ usernameInfoSeen: true });
+    try {
+      await authFetch(`${API_URL}/users/me/username-info-seen`, { method: "POST" });
+    } catch (error) {
+      console.log("markUsernameInfoSeen error:", error);
     }
   },
 

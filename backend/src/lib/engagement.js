@@ -1,6 +1,7 @@
 import Book from "../models/Book.js";
 import Like from "../models/Like.js";
 import Comment from "../models/Comment.js";
+import { extractHandles, resolveMentions } from "./mentions.js";
 
 // A thread can go this deep (0 = top-level). Deeper replies are attached at the
 // same level as the comment they answer, so trees stay readable and queries bounded.
@@ -98,7 +99,7 @@ export const buildCommentFields = (parent) => {
 
 export const createComment = async (
   { reviewId, userId, text, parentId },
-  { BookModel = Book, CommentModel = Comment } = {},
+  { BookModel = Book, CommentModel = Comment, UserModel } = {},
 ) => {
   const review = await findReview(reviewId, BookModel);
 
@@ -112,10 +113,17 @@ export const createComment = async (
     if (!parentComment) throw new EngagementError("Comment not found", 404);
   }
 
+  // Tagged people (only real users, never yourself). No "@" = no lookup at all.
+  const mentions =
+    extractHandles(text).length > 0
+      ? await resolveMentions(text, userId, UserModel ? { UserModel } : {})
+      : [];
+
   const comment = await CommentModel.create({
     review: reviewId,
     user: userId,
     text,
+    mentions,
     ...buildCommentFields(parentComment),
   });
 

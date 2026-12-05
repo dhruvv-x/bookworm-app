@@ -8,11 +8,13 @@ import { useAuthStore } from "../store/authStore";
 import { useThemeStore, useColors } from "../store/themeStore";
 import { registerForPushAsync } from "../lib/pushNotifications";
 import { connectSocket, disconnectSocket } from "../lib/socket";
+import UsernameRulesModal from "../components/UsernameRulesModal";
 
 export default function RootLayout() {
   const router = useRouter();
   const segments = useSegments();
-  const { user, checkAuth, isCheckingAuth } = useAuthStore();
+  const { user, checkAuth, isCheckingAuth, refreshUser, markUsernameInfoSeen } =
+    useAuthStore();
   const loadTheme = useThemeStore((s) => s.loadTheme);
   const COLORS = useColors();
   const handledNotificationId = useRef(null);
@@ -41,6 +43,11 @@ export default function RootLayout() {
   // Once signed in: ask for notification permission + save the push token
   useEffect(() => {
     if (isSignedIn) registerForPushAsync();
+  }, [isSignedIn]);
+
+  // Pick up username / profile changes made elsewhere
+  useEffect(() => {
+    if (isSignedIn) refreshUser();
   }, [isSignedIn]);
 
   // Live updates: open the socket while signed in, close it on logout
@@ -87,6 +94,17 @@ export default function RootLayout() {
         <Stack.Screen name="(tabs)" />
         <Stack.Screen name="(auth)" />
       </Stack>
+
+      {/* First time in the app: explain how usernames work (shown once per account) */}
+      <UsernameRulesModal
+        visible={isSignedIn && !isCheckingAuth && user?.usernameInfoSeen !== true}
+        username={user?.username}
+        onClose={markUsernameInfoSeen}
+        onChoose={() => {
+          markUsernameInfoSeen();
+          router.push("/username");
+        }}
+      />
 
       {isCheckingAuth && (
         <View style={[styles.loading, { backgroundColor: COLORS.background }]}>

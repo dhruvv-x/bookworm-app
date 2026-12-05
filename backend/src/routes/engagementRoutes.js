@@ -32,6 +32,23 @@ const authorOf = (user) => ({
   profileImage: user.profileImage,
 });
 
+// Comments go to the app with their tagged people as
+// [{ _id, username, handle }]. `handle` is what was typed in the text,
+// `username` is the person's CURRENT username (they may have renamed since).
+const shapeMentions = (mentions) =>
+  (mentions || [])
+    .filter((m) => m.user && m.user.username)
+    .map((m) => ({
+      _id: m.user._id,
+      username: m.user.username,
+      handle: m.handle,
+    }));
+
+const shapeComment = (doc) => {
+  const plain = doc.toObject();
+  return { ...plain, mentions: shapeMentions(plain.mentions) };
+};
+
 const fail = (error, res, next) => {
   if (error instanceof EngagementError) {
     return res.status(error.status).json({ message: error.message });
@@ -99,11 +116,12 @@ router.get(
           .sort({ createdAt: order, _id: order })
           .skip((page - 1) * limit)
           .limit(limit)
-          .populate("user", "username profileImage"),
+          .populate("user", "username profileImage")
+          .populate("mentions.user", "username"),
       ]);
 
       res.json({
-        comments,
+        comments: comments.map(shapeComment),
         page,
         total,
         hasMore: page * limit < total,
@@ -133,7 +151,16 @@ router.post(
           parentId,
         });
 
-      const payload = { ...comment.toObject(), user: authorOf(req.user) };
+      // Just created: the typed handle is the current username
+      const payload = {
+        ...comment.toObject(),
+        user: authorOf(req.user),
+        mentions: comment.mentions.map((m) => ({
+          _id: m.user,
+          username: m.handle,
+          handle: m.handle,
+        })),
+      };
 
       emitCommentCreated({ reviewId: review._id, comment: payload, commentCount });
       emitCounts({
@@ -142,7 +169,13 @@ router.post(
         likeCount: review.likeCount,
         commentCount,
       });
-      notifyComment({ review, comment, parentComment, actor: req.user });
+      notifyComment({
+        review,
+        comment,
+        parentComment,
+        actor: req.user,
+        mentions: comment.mentions,
+      });
 
       res.status(201).json({ comment: payload, commentCount });
     } catch (error) {

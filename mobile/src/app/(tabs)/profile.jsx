@@ -216,7 +216,14 @@ export default function Profile() {
                 style={styles.avatar}
               />
               <View style={{ flex: 1 }}>
-                <Text style={styles.username}>{user?.username}</Text>
+                <TouchableOpacity
+                  style={styles.usernameRow}
+                  onPress={() => router.push("/username")}
+                  hitSlop={8}
+                >
+                  <Text style={styles.username}>@{user?.username}</Text>
+                  <Ionicons name="create-outline" size={18} color={COLORS.primary} />
+                </TouchableOpacity>
                 <Text style={styles.email}>{user?.email}</Text>
               </View>
             </View>
@@ -330,6 +337,7 @@ const createStyles = (COLORS) =>
       marginRight: 16,
       backgroundColor: COLORS.border,
     },
+    usernameRow: { flexDirection: "row", alignItems: "center", gap: 8 },
     username: { fontSize: 20, fontWeight: "700", color: COLORS.textPrimary },
     email: { fontSize: 14, color: COLORS.textSecondary, marginTop: 2 },
     themeRow: {

@@ -15,6 +15,7 @@ import { useRouter } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { useAuthStore } from "../../store/authStore";
 import { useColors } from "../../store/themeStore";
+import { cleanTyping, usernameProblem } from "../../lib/username";
 
 export default function Signup() {
   const COLORS = useColors();
@@ -34,7 +35,13 @@ export default function Signup() {
       return;
     }
 
-    const result = await register(username.trim(), email.trim(), password);
+    const problem = usernameProblem(username);
+    if (problem) {
+      Alert.alert("Username", problem);
+      return;
+    }
+
+    const result = await register(username, email.trim(), password);
     if (!result.success) {
       Alert.alert("Error", result.error);
       return;
@@ -63,10 +70,15 @@ export default function Signup() {
               placeholder="Choose a username"
               placeholderTextColor={COLORS.placeholderText}
               value={username}
-              onChangeText={setUsername}
+              onChangeText={(v) => setUsername(cleanTyping(v))}
               autoCapitalize="none"
+              autoCorrect={false}
+              maxLength={30}
             />
           </View>
+          <Text style={styles.hint}>
+            Letters, numbers, . and _ . Unique, and you can change it only 2 times every 14 days.
+          </Text>
 
           <Text style={styles.label}>Email</Text>
           <View style={styles.inputContainer}>
@@ -158,6 +170,7 @@ const createStyles = (COLORS) =>
       textAlign: "center",
       marginBottom: 24,
     },
+    hint: { color: COLORS.textSecondary, fontSize: 12, marginTop: -8, marginBottom: 14 },
     label: {
       fontSize: 14,
       fontWeight: "500",

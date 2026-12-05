@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { requiredString } from "./common.js";
+import { usernameField } from "./user.schema.js";
 
 const email = z
   .string({
@@ -12,9 +13,7 @@ const email = z
 
 export const registerSchema = {
   body: z.object({
-    username: requiredString("Username")
-      .min(3, "Username should be at least 3 characters long")
-      .max(30, "Username should be at most 30 characters long"),
+    username: usernameField,
     email,
     password: z
       .string({
